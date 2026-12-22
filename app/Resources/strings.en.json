@@ -1,0 +1,49 @@
+{
+  "app": { "name": "Rowhouse", "sub": "Block Puzzle", "loading": "Lighting the lamps" },
+  "world": { "1": "Cobble Lane", "2": "Canal Side", "3": "Snow Hill", "4": "Market Square", "5": "Harbour Row", "6": "Old Town Lights" },
+  "home": { "level": "Level {n}", "play": "Play", "classic": "Classic", "classicSub": "Best {n}", "classicNew": "Play for hours", "daily": "Daily Block", "dailySub": "{n} day streak", "dailyNew": "New board today", "dailyDone": "Done for today", "built": "{n} of 50 houses built", "gift": "Daily gift", "replay": "Play again", "hard": "Hard", "street": "Street", "town": "Town", "locked": "Finish level {n} to open this street" },
+  "nav": { "home": "Street", "residents": "Residents", "shop": "Shop", "daily": "Daily" },
+  "tut": {
+    "1": "Hello, I am Mayor Mittens. Drag these houses into the gap to fill the row.",
+    "2": "Columns count too. One drop can light a row and a column together.",
+    "3": "Now a street in one color. Fill it and see what the neighbors do.",
+    "done1": "Every window lights up. Lovely.", "done2": "Two at once. You have an eye for this.", "done3": "A Street Party! One color pays five times the points.",
+    "skip": "Skip", "step": "Step {n} of 3", "start": "Open my town"
+  },
+  "goal": { "line": "Fill rows or columns", "cat": "Bring the cats home", "lantern": "Light the lanterns", "colour": "Light these houses", "mail": "Deliver the letters", "snow": "Melt the snow", "party": "Throw Street Parties" },
+  "twist": {
+    "cat": "Cats are sitting on the roofs. Fill their row or column to bring them home.",
+    "lantern": "Some houses carry a lantern. Clear those houses to light it.",
+    "colour": "Clear houses of this color. You will be dealt more of them.",
+    "mail": "Each time a row or column over a mailbox lights up, a letter is delivered.",
+    "tree": "Park trees stay where they are. Fill the rest of the row and it still counts.",
+    "snow": "Snowy houses need two goes. The first melts the snow, the second clears the house.",
+    "party": "Fill a row or column with one color to throw a Street Party.",
+    "night": "The evening starts early here. Clear a line and night falls next round.",
+    "title": "Something new", "ok": "Got it"
+  },
+  "play": {
+    "score": "Score", "best": "Best {n}", "newBest": "New best", "combo": "Combo x{n}", "night": "Night falls", "nightSub": "Double points this round", "nightSoon": "Night falls next round", "morning": "A new day in town", "lampTip": "The lamp post fits anywhere and matches any color",
+    "party": "Street Party", "partySub": "One color, five times the points", "sweep": "Whole block clear", "noFit": "No room left",
+    "nice": { "0": "Lovely", "1": "Lights on", "2": "Cozy", "3": "Well built" }, "multi": { "2": "Double", "3": "Triple", "4": "Four at once", "5": "Whole town" }
+  },
+  "boost": { "undo": "Undo", "hint": "Hint", "crane": "Crane", "van": "New set", "craneOn": "Tap a house. The crane lifts away the 3 by 3 patch around it.", "craneOff": "Crane put away", "nothing": "Nothing to undo yet", "get": "Get more", "undoText": "Take back your last house. Works until you place the next one.", "hintText": "Mayor Mittens shows a good spot for one of your houses.", "craneText": "Lifts away a 3 by 3 patch of houses. Cats and lanterns still count.", "vanText": "The moving van brings three new houses.", "watch": "Watch an ad for 1", "buy": "Buy 1" },
+  "pause": { "title": "Paused", "resume": "Resume", "restart": "Start again", "home": "Back to street", "sound": "Sound", "music": "Music", "haptics": "Vibration" },
+  "win": { "title": "Moved in", "titleHard": "Hard street done", "house": "House {n} joins {w}", "pieces": "Houses placed", "coins": "Coins", "double": "Double coins", "next": "Next", "resident": "{n} moved in", "residentSub": "See who lives here in Residents", "landmark": "New landmark: {n}" },
+  "fail": { "title": "No room left", "text": "Mayor Mittens can move a 4 by 4 patch of houses and bring an easy set.", "watch": "Make room", "watchSub": "Watch an ad", "coins": "Make room", "give": "End game", "left": "So close. Still needed:", "over": "Lights out", "again": "Try again", "overText": "The street is full." },
+  "over": { "title": "Good night, town", "best": "New best score", "score": "Score", "lines": "Lines lit", "parties": "Street Parties", "again": "Play again", "home": "Street" },
+  "daily": { "title": "Daily Block", "text": "One new board a day, the same for everyone. Finish it to light today's window.", "play": "Play today", "done": "Today's window is lit", "streak": "{n} days in a row", "again": "Play it again", "lit": "{n} windows lit this month" },
+  "res": { "title": "Residents", "sub": "{n} of {m} have moved in", "locked": "Moves in at level {n}", "marks": "Landmarks", "builtAt": "Built at level {n}", "close": "Close" },
+  "people": {
+    "rosa": ["Rosa", "Knits scarves for the lamp posts."], "otto": ["Otto", "Bakes at four. The whole street knows."], "pim": ["Pim", "Has a paper boat race every Sunday."], "lena": ["Lena", "Waters everyone's window boxes."],
+    "post": ["Bram", "Never lost a letter. Well, one."], "ada": ["Ada", "Practices the trumpet, softly."], "nils": ["Nils", "First out when it snows."], "cap": ["Captain Joost", "Retired from the sea, not from stories."],
+    "mina": ["Mina", "Draws a map of every cat in town."], "gus": ["Gus", "Grows tomatoes on the roof."], "iva": ["Iva", "Reads with the window open."], "sol": ["Sol", "Winds the clock tower by hand."]
+  },
+  "marks": { "bakery": "Otto's Bakery", "clock": "Clock Tower", "glass": "Winter Garden", "cinema": "The Little Lux", "mill": "Old Mill", "light": "Harbour Light", "hall": "Town Hall" },
+  "shop": { "title": "Shop", "pass": "No-Ads Pass", "passSub": "No forced ads, daily hints and coins", "see": "See the pass", "forever": "Remove Ads forever", "foreverSub": "One payment. Ads you choose to watch stay.", "coins": "Coins", "free": "Free coins", "freeSub": "Watch an ad", "lights": "Window lights", "lightsSub": "Change the glow of every window", "owned": "Owned", "use": "Use", "inUse": "In use", "try": "Try once", "tryAd": "Watch an ad", "passOnly": "Pass", "pack1": "Purse", "pack2": "Jar", "pack3": "Chest", "popular": "Popular", "thanks": "Thank you", "poor": "Not enough coins" },
+  "skin": { "candle": "Candle", "moon": "Moonlight", "rose": "Rose", "mint": "Mint", "aurora": "Northern Lights", "glass": "Stained Glass" },
+  "pass": { "title": "No-Ads Pass", "sub": "Quiet evenings in town", "b1": "No banners and no ads between levels", "b2": "3 free hints every day", "b3": "100 coins as a gift every day", "b4": "Exclusive pass skins", "year": "Yearly", "yearP": "€19.99 a year", "yearS": "7 days free. €1.67 a month over a year", "month": "Monthly", "monthP": "€3.99 a month", "monthS": "No free trial", "save": "Save 58%", "cta": "Start 7 days free", "ctaM": "Subscribe", "termsY": "Free for 7 days, then €19.99 a year. Renews by itself until you cancel. Cancel any time in your App Store settings, at least a day before the trial ends to pay nothing.", "termsM": "€3.99 a month. Renews by itself until you cancel. Cancel any time in your App Store settings.", "keep": "You can still watch an ad when you want a reward.", "restore": "Restore", "terms": "Terms", "privacy": "Privacy", "once": "Only remove ads, €7.99 once", "active": "Your pass is active" },
+  "set": { "title": "Settings", "sound": "Sound", "music": "Music", "haptics": "Vibration", "lift": "Lift houses high above my finger", "language": "Language", "langV": "English", "restore": "Restore purchases", "privacy": "Privacy", "adchoice": "Ad choices", "terms": "Terms", "help": "Help and contact", "how": "How to play", "ver": "Version 1.0" },
+  "gift": { "title": "Daily gift", "text": "The baker left something on your step.", "take": "Take {n} coins", "double": "Watch an ad for {n}", "tomorrow": "Come back tomorrow for the next one" },
+  "ad": { "tag": "Advert", "text": "Ad plays here", "sub": "Placeholder in this prototype", "close": "Close ad", "reward": "Reward after the ad", "banner": "Banner ad space" }
+}

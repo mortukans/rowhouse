@@ -1,0 +1,129 @@
+{
+  "identifier": "B07D5E21",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "1.99",
+      "familyShareable": false,
+      "internalID": "BAED21CE-D67E-4F24-A1E0-98A6AC313039",
+      "localizations": [
+        {
+          "description": "600 coins for helpers and window lights",
+          "displayName": "Purse of Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "lv.rowhouse.app.coins.small",
+      "referenceName": "Purse of Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "1FA98A2A-79E4-4A00-96DF-4BD8EBC75224",
+      "localizations": [
+        {
+          "description": "1,800 coins for helpers and window lights",
+          "displayName": "Jar of Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "lv.rowhouse.app.coins.medium",
+      "referenceName": "Jar of Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "9.99",
+      "familyShareable": false,
+      "internalID": "AD06AEAB-087E-476B-B9FC-2DC76A148363",
+      "localizations": [
+        {
+          "description": "4,500 coins for helpers and window lights",
+          "displayName": "Chest of Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "lv.rowhouse.app.coins.large",
+      "referenceName": "Chest of Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "7.99",
+      "familyShareable": false,
+      "internalID": "A71DB9BC-A1E2-415D-BB2A-87BBC24E19BF",
+      "localizations": [
+        {
+          "description": "No forced ads. Pay once.",
+          "displayName": "Remove Ads Forever",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "lv.rowhouse.app.removeads.forever",
+      "referenceName": "Remove Ads Forever",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_IE",
+    "_storefront": "IRL"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21000001",
+      "localizations": [],
+      "name": "No-Ads Pass",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "41895524-0C6B-45FC-9EC4-8B1B92E90418",
+          "introductoryOffer": {
+            "internalID": "CE9AEBE5-A79F-47EE-8CEB-024B79E7C2EC",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
+          "localizations": [
+            {
+              "description": "No ads, 3 hints, 100 coins a day",
+              "displayName": "No-Ads Pass Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "lv.rowhouse.app.pass.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "No-Ads Pass Yearly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "8BA74510-243D-408D-BF29-928A57D9AC24",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "No ads, 3 hints, 100 coins a day",
+              "displayName": "No-Ads Pass Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "lv.rowhouse.app.pass.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "No-Ads Pass Monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

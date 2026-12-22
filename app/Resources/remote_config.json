@@ -1,0 +1,35 @@
+{
+  "configVersion": 1,
+  "ads": {
+    "interstitialsEnabled": true,
+    "bannersEnabled": true,
+    "appOpenEnabled": true,
+    "rewardedEnabled": true,
+    "firstAdLevel": 4,
+    "minGapSeconds": 60,
+    "denseFromLevel": 15,
+    "denseMinGapSeconds": 40,
+    "afterRewardedGapSeconds": 60,
+    "bannerFromLevel": 6,
+    "appOpenAwaySeconds": 14400,
+    "appOpenFromDay": 2,
+    "endlessContinuesPerRun": 1,
+    "endlessRunsCountAsLevels": true
+  },
+  "economy": {
+    "startCoins": 150,
+    "winCoins": 20,
+    "coinsPerStar": 5,
+    "hintCost": 30,
+    "boosterCost": 80,
+    "dailyGiftCoins": [50],
+    "passDailyCoins": 100,
+    "passFreeHintsPerDay": 3,
+    "coinPackSmall": 600,
+    "coinPackMedium": 1800,
+    "coinPackLarge": 4500
+  },
+  "reminders": { "askFromDay": 3, "hour": 18, "minute": 30, "daysAhead": 5 },
+  "review": { "minLevel": 8, "minStars": 3, "minDay": 2, "minDaysBetweenAsks": 120 },
+  "consentAfterLevel": 3
+}

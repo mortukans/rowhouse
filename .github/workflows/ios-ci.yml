@@ -1,0 +1,87 @@
+name: iOS CI
+
+# Build + unit tests on a macOS runner (no signing). Runs on every push to main and on demand.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["handoff/**", "docs/**", "*.md"]
+  workflow_dispatch:
+    inputs:
+      screens:
+        description: "Also run the app in the simulator and save screenshots (UI tests)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner + Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -z "$X" ] && X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        working-directory: app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          NAME=$(xcrun simctl list devices available | grep -oE "iPhone 1[5-9] Pro" | sort -u | sort -V | tail -1)
+          [ -z "$NAME" ] && NAME=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+( Pro)?" | sort -u | sort -V | tail -1)
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build app + run unit tests
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing test-without-building \
+            -project Rowhouse.xcodeproj -scheme Rowhouse -configuration Debug \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath "$RUNNER_TEMP/dd" -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || true
+          echo "===== errors / failures ====="
+          grep -E "error:|Test Case .* failed|XCTAssert|Executed [0-9]+ tests|[*][*] (TEST|BUILD)" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -300 || true
+          echo "===== BUILD.md numbers ====="
+          grep -E "^\[ROWHOUSE\]" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50 || true
+          grep -qF "** TEST EXECUTE SUCCEEDED **" "$RUNNER_TEMP/xcodebuild.log" || grep -qF "** TEST SUCCEEDED **" "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Screenshots (simulator)
+        if: ${{ inputs.screens && always() }}
+        working-directory: app
+        run: |
+          xcrun simctl boot "${{ steps.sim.outputs.name }}" || true
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "Rowhouse.app" | head -1)
+          xcrun simctl install booted "$APP"
+          mkdir -p "$RUNNER_TEMP/shots"
+          for s in $(cat Scripts/screens.txt 2>/dev/null || echo "map"); do
+            xcrun simctl terminate booted lv.rowhouse.app || true
+            xcrun simctl launch booted lv.rowhouse.app -preview -screen "$s"
+            sleep 6
+            xcrun simctl io booted screenshot "$RUNNER_TEMP/shots/$s.png"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-output
+          path: |
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/shots/*.png
+          retention-days: 7
+          if-no-files-found: ignore
