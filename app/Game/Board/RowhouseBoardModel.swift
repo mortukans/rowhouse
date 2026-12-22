@@ -231,7 +231,28 @@ final class RowhouseBoardModel: ObservableObject {
         }
         self.scene = scene
         read(state)
+        #if DEBUG
+        RowhouseBoardModel.previewDidShow?(self)
+        #endif
     }
+
+    #if DEBUG
+    /// -preview -screen only (PreviewRouter): told when a board is on screen, to hold a sign or lift a piece.
+    static var previewDidShow: ((RowhouseBoardModel) -> Void)?
+
+    /// -preview only: the Street Party or Night falls sign (with bunting for the party), kept up for a screenshot.
+    func previewHoldSign(isParty: Bool) {
+        signTask?.cancel()
+        buntingTask?.cancel()
+        nextSign += 1
+        if isParty {
+            sign = BoardSign(id: nextSign, title: "Street Party", subtitle: "One color, five times the points", isParty: true)
+        } else {
+            sign = BoardSign(id: nextSign, title: "Night falls", subtitle: "Double points this round", isParty: false)
+        }
+        isBunting = isParty
+    }
+    #endif
 
     /// "Try once" first (memory only, one Classic game), then the saved light. A pass light falls back to Candle
     /// when the pass has ended, as on the street.

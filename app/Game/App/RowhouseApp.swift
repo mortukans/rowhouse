@@ -3,10 +3,19 @@ import SwiftUI
 /// Replaces Template/App/GameApp.swift and ExampleBoard.swift. make-app.sh puts it in place.
 @main
 struct RowhouseApp: App {
-    @StateObject private var services = GameServices(
-        mode: ProcessInfo.processInfo.arguments.contains("-preview") ? .preview : .live,
-        gameSounds: SoundName.rowhouse
-    )
+    @StateObject private var services: GameServices = RowhouseApp.makeServices()
+
+    private static func makeServices() -> GameServices {
+        let services = GameServices(
+            mode: ProcessInfo.processInfo.arguments.contains("-preview") ? .preview : .live,
+            gameSounds: SoundName.rowhouse
+        )
+        #if DEBUG
+        // -preview -screen <name> only: seeds the throw-away save for a CI screenshot (PreviewRouter).
+        PreviewRouter.prepare(services: services)
+        #endif
+        return services
+    }
 
     var body: some Scene {
         WindowGroup {

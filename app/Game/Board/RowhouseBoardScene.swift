@@ -444,6 +444,73 @@ final class RowhouseBoardScene: SKScene {
         lineGlow = glow
     }
 
+    #if DEBUG
+    /// -preview -screen drag only (PreviewRouter): a piece held over the board, a little above and right of its ghost,
+    /// with the ghost and the line glow of showGhost(). No touch and no drag state: the next real touch clears it.
+    func previewLift(slot: Int, row: Int, column: Int) {
+        guard isBuilt, drag == nil, state.tray.indices.contains(slot), let piece = state.tray[slot],
+              RowhouseEngine.canPlace(state, slot: slot, row: row, column: column) else { return }
+        ghost?.removeFromParent()
+        lineGlow?.removeFromParent()
+        dragLayer.childNode(withName: "previewLift")?.removeFromParent()
+        let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
+        let lines: RowhouseEngine.Lines = RowhouseEngine.preview(state, slot: slot, row: row, column: column)
+        let isClear: Bool = lines.count > 0
+        let light: CGFloat = isClear || state.night != 0 ? 1 : 0
+        let centre: CGPoint = pieceCentre(shape, row: row, column: column)
+
+        let holder = SKNode()
+        holder.position = centre
+        holder.zPosition = 70
+        let tiles: SKNode = pieceNode(piece, size: cell, light: light)
+        tiles.alpha = 0.62
+        holder.addChild(tiles)
+        let outline = SKShapeNode(path: outlinePath(shape))
+        outline.strokeColor = SKColor(white: 1, alpha: 0.92)
+        outline.lineWidth = 2.2
+        outline.lineCap = .round
+        outline.zPosition = 1
+        holder.addChild(outline)
+        houseLayer.addChild(holder)
+        ghost = holder
+
+        if isClear {
+            let glow = SKNode()
+            glow.zPosition = 69
+            for line in lines.rows + lines.columns.map({ (c: Int) -> Int in c + 8 }) {
+                let frame = SKShapeNode(rect: lineFrame(line).insetBy(dx: 1, dy: 1), cornerRadius: 8)
+                frame.strokeColor = SKColor(red: 1, green: 0.886, blue: 0.478, alpha: 1)
+                frame.fillColor = SKColor(red: 1, green: 0.824, blue: 0.431, alpha: 0.14)
+                frame.lineWidth = 3
+                glow.addChild(frame)
+                for index in RowhouseEngine.lineCells(line) {
+                    houses[index]?.setLight(1, night: state.night != 0, duration: 0)
+                }
+            }
+            houseLayer.addChild(glow)
+            lineGlow = glow
+        }
+
+        let big: CGFloat = cell * BoardTokens.dragScale
+        let node: SKNode = pieceNode(piece, size: big, light: light)
+        node.name = "previewLift"
+        for part in shape.cells {
+            let shadow = SKSpriteNode(color: SKColor(red: 0.063, green: 0.024, blue: 0.141, alpha: 0.3),
+                                      size: CGSize(width: big, height: big))
+            shadow.position = CGPoint(
+                x: (CGFloat(part.column) + 0.5 - CGFloat(shape.width) / 2) * big + 5,
+                y: (CGFloat(shape.height) / 2 - CGFloat(part.row) - 0.5) * big - 13)
+            shadow.zPosition = -1
+            node.addChild(shadow)
+        }
+        // Within the 1.05 cell magnet of the ghost, as a real drag would hold it.
+        node.position = CGPoint(x: centre.x + cell * 0.3, y: centre.y + cell * 0.55)
+        node.zRotation = -0.035
+        dragLayer.addChild(node)
+        trayLayer.childNode(withName: "slot\(slot)")?.isHidden = true
+    }
+    #endif
+
     /// The piece flies back to its place in the tray in 240 ms, with a little overshoot.
     func cancelDrag() {
         guard let active = drag else { return }

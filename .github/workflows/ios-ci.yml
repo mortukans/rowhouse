@@ -65,16 +65,30 @@ jobs:
         if: ${{ inputs.screens && always() }}
         working-directory: app
         run: |
-          xcrun simctl boot "${{ steps.sim.outputs.name }}" || true
+          # Scripts/screens.txt: one picture per line, "<file name> <launch arguments>" (PreviewRouter.swift).
+          NAME="iPhone 17 Pro"
+          xcrun simctl list devices available | grep -qF "$NAME (" || NAME="${{ steps.sim.outputs.name }}"
+          echo "Simulator: $NAME"
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$NAME" || true
+          xcrun simctl bootstatus "$NAME" -b || true
+          xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 || true
           APP=$(find "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "Rowhouse.app" | head -1)
           xcrun simctl install booted "$APP"
           mkdir -p "$RUNNER_TEMP/shots"
-          for s in $(cat Scripts/screens.txt 2>/dev/null || echo "map"); do
-            xcrun simctl terminate booted lv.rowhouse.app || true
-            xcrun simctl launch booted lv.rowhouse.app -preview -screen "$s"
-            sleep 6
-            xcrun simctl io booted screenshot "$RUNNER_TEMP/shots/$s.png"
-          done
+          while read -r FILE ARGS <&3; do
+            case "$FILE" in ""|"#"*) continue ;; esac
+            echo "== $FILE: $ARGS"
+            xcrun simctl terminate booted lv.rowhouse.app < /dev/null || true
+            # shellcheck disable=SC2086 # ARGS must split into separate launch arguments
+            xcrun simctl launch booted lv.rowhouse.app -preview $ARGS < /dev/null || true
+            case " $ARGS " in
+              *" -screen play "*|*" -screen party "*|*" -screen night "*|*" -screen classic "*|*" -screen drag "*) sleep 12 ;;
+              *) sleep 6 ;;
+            esac
+            xcrun simctl io booted screenshot "$RUNNER_TEMP/shots/$FILE.png" < /dev/null || true
+          done 3< Scripts/screens.txt
+          xcrun simctl terminate booted lv.rowhouse.app || true
 
       - uses: actions/upload-artifact@v4
         if: always()

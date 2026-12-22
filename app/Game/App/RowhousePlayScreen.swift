@@ -357,7 +357,50 @@ struct RowhousePlayScreen<Board: View>: View {
             helperEmpty(key)
         }
         scheduleTwistIfDue()
+        #if DEBUG
+        startPreview()
+        #endif
     }
+
+    #if DEBUG
+    /// -preview -screen only (PreviewRouter): the sheet or result of the picture, once the board has built
+    /// (an overlay pauses the SpriteView, so it must not come in the middle of the build animation).
+    private func startPreview() {
+        guard let wanted = PreviewRouter.playExtra(for: session) else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard overlay == .none, !isLeaving else { return }
+            switch wanted {
+            case .pause:
+                overlay = .paused
+            case .helper(let key):
+                overlay = .helper(key)
+            case .twist(let key):
+                overlay = .twist(key)
+            case .revive(let score, let goals):
+                RowhousePlayStats.goalsLeft = goals
+                // The real way: the report makes handle() offer the revive.
+                session.reportFail(score: score)
+            case .lost(let goals):
+                RowhousePlayStats.goalsLeft = goals
+                overlay = .result(EndInfo(didWin: false, stars: 0, coins: 0, score: 0))
+            case .win(let stars, let coins, let houses):
+                var info = EndInfo(didWin: true, stars: stars, coins: coins, score: 0)
+                info.housesPlaced = houses
+                info.unlock = unlockFor(level: session.level)
+                overlay = .result(info)
+            case .classicOver(let score, let best, let lines, let parties, let houses, let coins):
+                var info = EndInfo(didWin: false, stars: 0, coins: coins, score: score)
+                info.best = best
+                info.isNewBest = true
+                info.parties = parties
+                info.linesLit = lines
+                info.housesPlaced = houses
+                overlay = .result(info)
+            }
+        }
+    }
+    #endif
 
     private func end() {
         RowhousePlayBridge.detach(owner: ObjectIdentifier(session))

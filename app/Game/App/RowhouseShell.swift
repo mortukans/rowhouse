@@ -42,12 +42,33 @@ struct RowhouseShell: View {
         _store = ObservedObject(wrappedValue: services.store)
         _director = ObservedObject(wrappedValue: services.director)
         _consent = ObservedObject(wrappedValue: services.consent)
+        #if DEBUG
+        // -preview -screen <name> only (PreviewRouter): start on the screen of the picture.
+        if let launch = PreviewRouter.launch {
+            switch launch.start {
+            case .splash: _route = State(initialValue: .splash)
+            case .onboarding: _route = State(initialValue: .onboarding)
+            case .tabs(let first):
+                _route = State(initialValue: .tabs)
+                _tab = State(initialValue: first)
+            case .play(let session): _route = State(initialValue: .play(session))
+            }
+            _showsSettings = State(initialValue: launch.showsSettings)
+            if let plan = launch.pass { _passPlan = State(initialValue: plan) }
+        }
+        #endif
     }
 
     var body: some View {
         ZStack {
             RH.bg.ignoresSafeArea()
             screen
+            #if DEBUG
+            if isTabsRoute, let sheet = PreviewRouter.launch?.sheet {
+                PreviewSheetLayer(sheet: sheet)
+                    .zIndex(15)
+            }
+            #endif
             if showsSettings {
                 settingsSheet
                     .zIndex(20)
@@ -78,6 +99,9 @@ struct RowhouseShell: View {
             // Before start(): start() plans the reminders with these texts.
             services.notifications.title = "Today's Daily Block is ready"
             services.notifications.body = "A fresh board is waiting on your street."
+            #if DEBUG
+            if PreviewRouter.launch?.pass != nil { showsPass = true }
+            #endif
             await services.start()
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -117,6 +141,29 @@ struct RowhouseShell: View {
         return director.isRewardedReady && services.config.values.ads.rewardedEnabled
     }
 
+    private var isTabsRoute: Bool {
+        if case .tabs = route { return true }
+        return false
+    }
+
+    /// -preview -screen splash keeps the splash on screen (PreviewRouter).
+    private var holdsPreviewSplash: Bool {
+        #if DEBUG
+        return PreviewRouter.holdsSplash
+        #else
+        return false
+        #endif
+    }
+
+    /// -preview -screen onboarding2 / onboarding3 (PreviewRouter); 1 otherwise.
+    private var previewOnboardingStep: Int {
+        #if DEBUG
+        return PreviewRouter.onboardingStep
+        #else
+        return 1
+        #endif
+    }
+
     private var isPreviewMode: Bool {
         return ProcessInfo.processInfo.arguments.contains("-preview")
     }
@@ -127,13 +174,16 @@ struct RowhouseShell: View {
     private var screen: some View {
         switch route {
         case .splash:
-            RHSplashScreen(onDone: { route = needsOnboarding ? .onboarding : .tabs })
+            RHSplashScreen(onDone: {
+                if holdsPreviewSplash { return }
+                route = needsOnboarding ? .onboarding : .tabs
+            })
         case .onboarding:
             OnboardingView(onFinish: {
                 finishOnboarding()
                 tab = .street
                 route = .tabs
-            })
+            }, step: previewOnboardingStep)
         case .tabs:
             tabScreen
                 .onAppear {

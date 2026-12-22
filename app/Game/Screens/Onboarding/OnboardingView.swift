@@ -11,9 +11,10 @@ struct OnboardingView: View {
     @StateObject private var model: OnboardingModel
     private let onFinish: () -> Void
 
-    init(onFinish: @escaping () -> Void) {
+    /// `step` other than 1 only for -preview screenshots (PreviewRouter).
+    init(onFinish: @escaping () -> Void, step: Int = 1) {
         self.onFinish = onFinish
-        _model = StateObject(wrappedValue: OnboardingModel())
+        _model = StateObject(wrappedValue: OnboardingModel(step: step))
     }
 
     var body: some View {
