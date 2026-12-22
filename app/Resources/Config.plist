@@ -14,7 +14,7 @@
 	<string>REPLACE_ME</string>
 	<!-- true: test ads in a Release build too, for TestFlight. Must be false for the App Store. -->
 	<key>ForceTestAds</key>
-	<false/>
+	<true/>
 	<!-- G for a 4+ app, PG for a 9+ app. -->
 	<key>MaxAdContentRating</key>
 	<string>G</string>

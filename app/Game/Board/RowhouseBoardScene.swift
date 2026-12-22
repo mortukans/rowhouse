@@ -645,7 +645,7 @@ final class RowhouseBoardScene: SKScene {
             node.alpha = 0.68
             node.zPosition = 70
             node.position = self.pieceCentre(shape, row: move.row, column: move.column)
-            node.run(.repeatForever(.sequence([.fadeAlpha(to: 0.82, duration: 0.6), .fadeAlpha(to: 0.54, duration: 0.6)])))
+            node.run(.repeatForever(.sequence([.fadeAlpha(to: 0.82, duration: 0.6), .fadeAlpha(to: 0.54, duration: 0.6)])), withKey: "pulse")
             self.houseLayer.addChild(node)
             self.onSound?("hint")
         }

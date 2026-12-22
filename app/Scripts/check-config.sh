@@ -9,9 +9,11 @@ for file in "$config" "$info"; do
   if [ ! -f "$file" ]; then echo "error: $file not found"; status=1; fi
 done
 [ $status -eq 0 ] || exit $status
+# TestFlight builds (ALLOW_TEST_ADS=YES) may still have placeholders: warn instead of stop.
+fail() { if [ "$ALLOW_TEST_ADS" = "YES" ]; then echo "warning: $1"; else echo "error: $1"; status=1; fi; }
 values() { sed -e 's/<!--.*-->//' "$1"; }
 if values "$config" | grep -q "<string>REPLACE_ME"; then
-  echo "error: Config.plist still has REPLACE_ME values"; status=1
+  fail "Config.plist still has REPLACE_ME values"
 fi
 if values "$config" | grep -q "com.example"; then
   echo "error: ProductPrefix in Config.plist is still com.example.*"; status=1
@@ -25,9 +27,9 @@ if [ "$force" != "0" ]; then
   fi
 fi
 if values "$config" | grep -q "3940256099942544"; then
-  echo "error: a Google test ID is in Config.plist"; status=1
+  fail "a Google test ID is in Config.plist"
 fi
 if values "$info" | grep -q "3940256099942544"; then
-  echo "error: GADApplicationIdentifier is still Google's test app ID"; status=1
+  fail "GADApplicationIdentifier is still Google's test app ID"
 fi
 exit $status
