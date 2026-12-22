@@ -4,6 +4,9 @@ name: iOS → TestFlight
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: "Runner label (macos-15-intel when Apple Silicon runners are short, or macos-26)"
+        default: macos-15-intel
       release_notes:
         description: What to test (shown to testers)
         required: false
@@ -22,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -64,7 +67,7 @@ jobs:
 
       - name: Generate Xcode project
         run: |
-          brew install xcodegen
+          curl -sSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP" && export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           xcodegen generate
 
       - name: Build + upload to TestFlight
