@@ -1,0 +1,402 @@
+import SwiftUI
+
+/// 27_shop. No-Ads Pass banner, Remove Ads forever, three coin packs, free coins for an ad, six window lights.
+/// Every money price is an input string from StoreKit (Product.displayPrice); nil shows "…" and disables the button.
+/// Named RHShopScreen because GameKitLite's AppShell already declares ShopScreen in this target.
+struct RHShopScreen: View {
+    @Binding var tab: RHTab
+    /// Tabs with a small red dot, for example .daily while today is not played.
+    let tabDots: Set<RHTab>
+    let coins: Int
+    let passActive: Bool
+    let removeAdsOwned: Bool
+    let removeAdsPrice: String?
+    let smallPackPrice: String?
+    let mediumPackPrice: String?
+    let largePackPrice: String?
+    let ownedSkins: Set<RHSkin>
+    let selectedSkin: RHSkin
+    let freeCoinsAvailable: Bool
+    let onCoins: () -> Void
+    let onSeePass: () -> Void
+    /// .removeAds, .coinsSmall, .coinsMedium or .coinsLarge.
+    let onBuy: (ProductKind) -> Void
+    let onFreeCoins: () -> Void
+    /// Owned skin: put it in use.
+    let onUseSkin: (RHSkin) -> Void
+    /// Coin skin not owned yet: buy it with coins (the caller checks the balance and shows "Not enough coins").
+    let onBuySkin: (RHSkin) -> Void
+    /// "Try once": watch an ad, then one Classic game with this light.
+    let onTrySkin: (RHSkin) -> Void
+
+    init(
+        tab: Binding<RHTab>,
+        tabDots: Set<RHTab> = [],
+        coins: Int,
+        passActive: Bool,
+        removeAdsOwned: Bool,
+        removeAdsPrice: String?,
+        smallPackPrice: String?,
+        mediumPackPrice: String?,
+        largePackPrice: String?,
+        ownedSkins: Set<RHSkin>,
+        selectedSkin: RHSkin,
+        freeCoinsAvailable: Bool = true,
+        onCoins: @escaping () -> Void,
+        onSeePass: @escaping () -> Void,
+        onBuy: @escaping (ProductKind) -> Void,
+        onFreeCoins: @escaping () -> Void,
+        onUseSkin: @escaping (RHSkin) -> Void,
+        onBuySkin: @escaping (RHSkin) -> Void,
+        onTrySkin: @escaping (RHSkin) -> Void
+    ) {
+        self._tab = tab
+        self.tabDots = tabDots
+        self.coins = coins
+        self.passActive = passActive
+        self.removeAdsOwned = removeAdsOwned
+        self.removeAdsPrice = removeAdsPrice
+        self.smallPackPrice = smallPackPrice
+        self.mediumPackPrice = mediumPackPrice
+        self.largePackPrice = largePackPrice
+        self.ownedSkins = ownedSkins
+        self.selectedSkin = selectedSkin
+        self.freeCoinsAvailable = freeCoinsAvailable
+        self.onCoins = onCoins
+        self.onSeePass = onSeePass
+        self.onBuy = onBuy
+        self.onFreeCoins = onFreeCoins
+        self.onUseSkin = onUseSkin
+        self.onBuySkin = onBuySkin
+        self.onTrySkin = onTrySkin
+    }
+
+    private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+
+    var body: some View {
+        ZStack {
+            MetaBackdrop(image: "bg_home_3_day", dim: 0.3)
+
+            VStack(spacing: 0) {
+                MetaHeader(title: "Shop", coins: coins, onCoins: onCoins) // shop.title
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        passBanner
+                        if !(removeAdsOwned || passActive) {
+                            removeAdsRow
+                        }
+
+                        MetaSectionTitle(title: "Coins") // shop.coins
+                            .padding(.top, 8)
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            CoinPackTile(image: "coins_s", amount: 600, name: "Purse", price: smallPackPrice, popular: false) { // shop.pack1
+                                onBuy(.coinsSmall)
+                            }
+                            CoinPackTile(image: "coins_m", amount: 1800, name: "Jar", price: mediumPackPrice, popular: true) { // shop.pack2
+                                onBuy(.coinsMedium)
+                            }
+                            CoinPackTile(image: "coins_l", amount: 4500, name: "Chest", price: largePackPrice, popular: false) { // shop.pack3
+                                onBuy(.coinsLarge)
+                            }
+                        }
+                        .padding(.top, 10)
+
+                        freeCoinsRow
+                            .padding(.top, 6)
+
+                        MetaSectionTitle(title: "Window lights", subtitle: "Change the glow of every window") // shop.lights, shop.lightsSub
+                            .padding(.top, 10)
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(RHSkin.allCases) { (skin: RHSkin) in
+                                SkinTile(
+                                    skin: skin,
+                                    owned: isOwned(skin),
+                                    inUse: skin == selectedSkin,
+                                    onUse: { onUseSkin(skin) },
+                                    onBuy: { onBuySkin(skin) },
+                                    onPass: onSeePass,
+                                    onTry: { onTrySkin(skin) }
+                                )
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            RHTabBar(selection: $tab, dots: tabDots)
+        }
+    }
+
+    private func isOwned(_ skin: RHSkin) -> Bool {
+        if skin == .candle { return true }
+        if skin.isPassOnly && passActive { return true }
+        return ownedSkins.contains(skin)
+    }
+
+    // MARK: Parts
+
+    private var passBanner: some View {
+        Button(action: onSeePass) {
+            HStack(alignment: .center, spacing: 8) {
+                Image("crown")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 66, height: 66)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("No-Ads Pass") // shop.pass
+                        .font(RH.font(22, .heavy))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(passActive ? "Your pass is active" : "No forced ads, daily hints and coins") // pass.active, shop.passSub
+                        .font(RH.font(15, .bold))
+                        .foregroundColor(RH.hex("#F1E6FF"))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text("See the pass") // shop.see
+                    .font(RH.font(17, .heavy))
+                    .foregroundColor(RH.hex("#40220A"))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(RH.hex("#C97708"))
+                                .offset(y: 4)
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(LinearGradient(colors: [RH.hex("#FFD15C"), RH.hex("#FFAC1F")], startPoint: .top, endPoint: .bottom))
+                        }
+                    )
+                    .fixedSize()
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .padding(.vertical, 14)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(RH.hex("#1F1440"))
+                        .offset(y: 5)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(LinearGradient(colors: [RH.hex("#5B4796"), RH.hex("#33245F")], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(RH.hex("#FFD678").opacity(0.65), lineWidth: 2)
+                }
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var removeAdsRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image("noads")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Remove Ads forever") // shop.forever
+                    .font(RH.font(18, .heavy))
+                    .foregroundColor(RH.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text("One payment. Ads you choose to watch stay.") // shop.foreverSub
+                    .font(RH.font(14, .bold))
+                    .foregroundColor(RH.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            GlossyButton(removeAdsPrice ?? "…", color: .green, height: .short, icon: nil, subtitle: nil, badge: nil) {
+                onBuy(.removeAds)
+            }
+            .frame(width: 104)
+            .disabled(removeAdsPrice == nil)
+        }
+        .padding(12)
+        .rhCard(radius: 22)
+    }
+
+    private var freeCoinsRow: some View {
+        Button(action: onFreeCoins) {
+            HStack(alignment: .center, spacing: 12) {
+                Image("ic_ad")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 38, height: 38)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Free coins") // shop.free
+                        .font(RH.font(21, .heavy))
+                        .foregroundColor(RH.ink)
+                    Text("Watch an ad") // shop.freeSub
+                        .font(RH.font(15, .bold))
+                        .foregroundColor(RH.ink)
+                }
+                Spacer(minLength: 8)
+                Image("coin")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 30, height: 30)
+                Text("+\(RowhouseRules.freeCoins)")
+                    .font(RH.font(22, .heavy))
+                    .foregroundColor(RH.ink)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .rhCard(radius: 22)
+            .opacity(freeCoinsAvailable ? 1.0 : 0.55)
+        }
+        .buttonStyle(.plain)
+        .disabled(!freeCoinsAvailable)
+    }
+}
+
+struct CoinPackTile: View {
+    let image: String
+    let amount: Int
+    let name: String
+    let price: String?
+    let popular: Bool
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(image)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 70)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14)
+            Text(MetaFormat.number(amount))
+                .font(RH.font(23, .heavy))
+                .foregroundColor(RH.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 8)
+            Text(name)
+                .font(RH.font(15, .bold))
+                .foregroundColor(RH.inkSoft)
+            GlossyButton(price ?? "…", color: .green, height: .short, icon: nil, subtitle: nil, badge: nil, action: action)
+                .disabled(price == nil)
+                .padding(.top, 8)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .rhCard(radius: 20)
+        .overlay(alignment: .top) {
+            if popular {
+                Text("Popular") // shop.popular
+                    .font(RH.font(13, .heavy))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(RH.hex("#AD2A30")))
+                    .overlay(Capsule().stroke(RH.cream, lineWidth: 2))
+                    .offset(y: -11)
+            }
+        }
+    }
+}
+
+struct SkinTile: View {
+    let skin: RHSkin
+    let owned: Bool
+    let inUse: Bool
+    let onUse: () -> Void
+    let onBuy: () -> Void
+    let onPass: () -> Void
+    let onTry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                Circle()
+                    .fill(RH.hex(skin.glowHex).opacity(0.55))
+                    .frame(width: 92, height: 92)
+                    .blur(radius: 14)
+                Image(skin.previewImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .frame(height: 84)
+
+            Text(skin.title) // skin.*
+                .font(RH.font(15, .heavy))
+                .foregroundColor(RH.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(minHeight: 36)
+
+            actionButton
+
+            if !owned {
+                Button(action: onTry) {
+                    Text("Try once") // shop.try
+                        .font(RH.font(14, .bold))
+                        .underline()
+                        .foregroundColor(RH.hex("#1B6D45"))
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Watch an ad") // shop.tryAd
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .rhCard(radius: 20)
+    }
+
+    @ViewBuilder
+    private var actionButton: some View {
+        if inUse {
+            GlossyButton("In use", color: .cream, height: .short, icon: nil, subtitle: nil, badge: nil, action: {}) // shop.inUse
+                .disabled(true)
+        } else if owned {
+            GlossyButton("Use", color: .blue, height: .short, icon: nil, subtitle: nil, badge: nil, action: onUse) // shop.use
+        } else if let price = skin.coinPrice {
+            GlossyButton(MetaFormat.number(price), color: .primary, height: .short, icon: "coin", subtitle: nil, badge: nil, action: onBuy)
+        } else {
+            GlossyButton("Pass", color: .plum, height: .short, icon: "crown", subtitle: nil, badge: nil, action: onPass) // shop.passOnly
+        }
+    }
+}
+
+#if DEBUG
+private struct ShopPreviewHost: View {
+    @State var tab: RHTab = .shop
+
+    var body: some View {
+        RHShopScreen(
+            tab: $tab,
+            coins: 640,
+            passActive: false,
+            removeAdsOwned: false,
+            removeAdsPrice: "€7.99",
+            smallPackPrice: "€1.99",
+            mediumPackPrice: "€4.99",
+            largePackPrice: "€9.99",
+            ownedSkins: [.candle, .moon],
+            selectedSkin: .candle,
+            onCoins: {},
+            onSeePass: {},
+            onBuy: { _ in },
+            onFreeCoins: {},
+            onUseSkin: { _ in },
+            onBuySkin: { _ in },
+            onTrySkin: { _ in }
+        )
+    }
+}
+
+#Preview("Shop") {
+    ShopPreviewHost()
+}
+#endif

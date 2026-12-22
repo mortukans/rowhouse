@@ -1,0 +1,547 @@
+import StoreKit
+import SwiftUI
+
+/// Rowhouse's app shell: GameKitLite's AppShell with the real screens. Same services setup, same environment
+/// objects, same start() and scenePhase forwarding, same paywall logging. Routes: splash > tabs > play.
+/// Onboarding is not built yet: the splash goes straight to the Street.
+struct RowhouseShell: View {
+    private enum Route {
+        case splash
+        case tabs
+        /// "Start again": one blank beat so the old board has saved and gone before its open game is dropped.
+        case restart(PlaySession)
+        case play(PlaySession)
+    }
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var route: Route = .splash
+    @State private var tab: RHTab = .street
+    @State private var showsSettings = false
+    @State private var showsPass = false
+    @State private var passPlan: RHPassPlan = .yearly
+    @State private var isBusy = false
+    @State private var note: String?
+    @State private var noteToken = 0
+
+    private let services: GameServices
+    @ObservedObject private var save: SaveStore
+    @ObservedObject private var store: Store
+    @ObservedObject private var director: AdDirector
+
+    private let levelCount = RowhouseStreet.plotCount
+
+    init(services: GameServices) {
+        self.services = services
+        _save = ObservedObject(wrappedValue: services.save)
+        _store = ObservedObject(wrappedValue: services.store)
+        _director = ObservedObject(wrappedValue: services.director)
+    }
+
+    var body: some View {
+        ZStack {
+            RH.bg.ignoresSafeArea()
+            screen
+            if showsSettings {
+                settingsSheet
+                    .zIndex(20)
+            }
+            RowhouseToastLayer(text: note)
+                .zIndex(30)
+            #if DEBUG
+            if isPreviewMode && director.isShowingAd {
+                AdPlaceholderView(isRewarded: false, onClose: {})
+                    .zIndex(40)
+            }
+            #endif
+        }
+        .environment(\.theme, services.theme)
+        .environmentObject(services)
+        .environmentObject(services.economy)
+        .environmentObject(services.store)
+        .environmentObject(services.director)
+        .environmentObject(services.consent)
+        .environmentObject(services.save)
+        .fullScreenCover(isPresented: $showsPass) {
+            passScreen
+        }
+        .task {
+            await services.start()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            services.scenePhaseChanged(to: newPhase)
+        }
+    }
+
+    private var isPreviewMode: Bool {
+        return ProcessInfo.processInfo.arguments.contains("-preview")
+    }
+
+    // MARK: Routes
+
+    @ViewBuilder
+    private var screen: some View {
+        switch route {
+        case .splash:
+            RHSplashScreen(onDone: { route = .tabs })
+        case .tabs:
+            tabScreen
+                .onAppear {
+                    _ = services.economy.claimPassGift(isPass: store.isPass)
+                }
+        case .restart(let session):
+            Color.clear
+                .task {
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                    dropOpenGame()
+                    route = .play(session)
+                }
+                .id(ObjectIdentifier(session))
+        case .play(let session):
+            RowhousePlayScreen(
+                session: session,
+                board: { playing, isPaused in
+                    RowhouseBoardView(session: playing, isPaused: isPaused)
+                },
+                next: {
+                    RowhouseTrySkin.current = nil
+                    if session.mode == .daily {
+                        tab = .daily
+                        route = .tabs
+                    } else {
+                        route = .play(makeSession(session.mode))
+                    }
+                },
+                retry: {
+                    RowhouseTrySkin.current = nil
+                    route = .restart(PlaySession(mode: session.mode, level: session.level, seed: session.seed))
+                },
+                goHome: {
+                    RowhouseTrySkin.current = nil
+                    route = .tabs
+                }
+            )
+            .id(ObjectIdentifier(session))
+        }
+    }
+
+    @ViewBuilder
+    private var tabScreen: some View {
+        switch tab {
+        case .street:
+            streetScreen
+        case .daily:
+            dailyScreen
+        case .residents:
+            ResidentsScreen(
+                tab: $tab,
+                tabDots: tabDots,
+                coins: save.data.coins,
+                levelsDone: save.data.highestLevelFinished,
+                onCoins: { tab = .shop },
+                onOpenResident: { _ in services.audio.play(SoundName("doorbell")) }
+            )
+        case .shop:
+            shopScreen
+        }
+    }
+
+    private func makeSession(_ mode: GameMode) -> PlaySession {
+        switch mode {
+        case .journey:
+            let next = min(levelCount, save.data.highestLevelFinished + 1)
+            return PlaySession(mode: .journey, level: next, seed: UInt32(clamping: next))
+        case .daily:
+            return PlaySession(mode: .daily, level: 0, seed: DayClock.seed(for: Date()))
+        case .endless:
+            return PlaySession(mode: .endless, level: 0, seed: UInt32.random(in: 1...UInt32.max))
+        }
+    }
+
+    private func play(_ mode: GameMode) {
+        tapFeel()
+        route = .play(makeSession(mode))
+    }
+
+    private func playLevel(_ level: Int) {
+        tapFeel()
+        let number = min(levelCount, max(1, level))
+        route = .play(PlaySession(mode: .journey, level: number, seed: UInt32(clamping: number)))
+    }
+
+    private func dropOpenGame() {
+        guard var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key),
+              progress.openGame != nil else { return }
+        progress.openGame = nil
+        save.setValue(progress, key: RowhouseProgress.key)
+    }
+
+    // MARK: Street
+
+    private var tabDots: Set<RHTab> {
+        return services.economy.isDailyDone() ? [] : [.daily]
+    }
+
+    /// The light the player owns and may use now (a pass light falls back to Candle when the pass ends).
+    private var activeSkin: RHSkin {
+        let chosen = RHSkin(rawValue: save.data.selectedSkin) ?? .candle
+        if chosen.isPassOnly && !store.isPass { return .candle }
+        return chosen
+    }
+
+    private var streetModel: StreetModel {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return StreetModel(
+            coins: save.data.coins,
+            currentLevel: min(levelCount + 1, save.data.highestLevelFinished + 1),
+            stars: save.data.stars,
+            classicBest: save.data.bestScores[GameMode.endless.rawValue] ?? 0,
+            dailyStreak: services.economy.currentStreak(),
+            dailyDoneToday: services.economy.isDailyDone(),
+            giftAvailable: services.economy.isDailyGiftReady(),
+            hasPass: store.isPass,
+            skin: activeSkin.rawValue,
+            isNight: hour >= 19 || hour < 6
+        )
+    }
+
+    private var streetScreen: some View {
+        let model = streetModel
+        return StreetScreen(
+            model: model,
+            tab: $tab,
+            cardFor: { level in levelCard(level, currentLevel: model.currentLevel) },
+            onPlayLevel: { level in playLevel(level) },
+            onClassic: { play(.endless) },
+            onDaily: { play(.daily) },
+            onSettings: {
+                tapFeel()
+                showsSettings = true
+            },
+            onShop: { tab = .shop },
+            onPass: { openPass(from: "street") },
+            onGiftTake: { takeGift() },
+            onGiftWatchAd: { watchGiftAd() }
+        )
+    }
+
+    private func levelCard(_ level: Int, currentLevel: Int) -> LevelCardModel {
+        let stars = save.data.stars[level] ?? 0
+        if let found = RowhouseLevelBook.level(level) {
+            return LevelCardModel(level: found, stars: stars, currentLevel: currentLevel)
+        }
+        return LevelCardModel(level: level, stars: stars, goals: [], isHard: level % 10 == 0, isReplay: level < currentLevel)
+    }
+
+    /// Pays today's gift once (Economy keeps the once-a-day key). The design's amount (50, 100 with the pass)
+    /// is what the sheet promised, so it is topped up if the remote config pays less.
+    private func payGift() -> Int {
+        let economy = services.economy
+        let promised = streetModel.giftAmount
+        let paid = economy.claimDailyGift()
+        guard paid > 0 else { return 0 }
+        if promised > paid {
+            economy.addCoins(promised - paid, source: "daily_gift")
+        }
+        return max(paid, promised)
+    }
+
+    private func takeGift() {
+        if payGift() > 0 {
+            services.audio.play(.coin)
+        }
+    }
+
+    private func watchGiftAd() {
+        guard !isBusy else { return }
+        isBusy = true
+        Task {
+            let outcome = await services.watchRewarded(.dailyGiftDouble)
+            isBusy = false
+            switch outcome {
+            case .earned:
+                let amount = payGift()
+                if amount > 0 {
+                    services.economy.addCoins(amount, source: "daily_gift_x2")
+                    services.audio.play(.coin)
+                }
+            case .closedEarly:
+                show("The ad was closed early, so there is no reward.")
+            case .notAvailable:
+                show("No ad is available right now.")
+            }
+        }
+    }
+
+    // MARK: Daily
+
+    private var dailyScreen: some View {
+        let now = Date()
+        let calendar = DayClock.calendar
+        let today = calendar.component(.day, from: now)
+        let days = calendar.range(of: .day, in: .month, for: now)?.count ?? 30
+        let monthPrefix = String(DayClock.key(for: now).prefix(8))
+        var done: Set<Int> = []
+        for key in save.data.dailyDoneKeys where key.hasPrefix(monthPrefix) {
+            if let day = Int(key.dropFirst(8)) {
+                done.insert(day)
+            }
+        }
+        return DailyScreen(
+            tab: $tab,
+            tabDots: tabDots,
+            coins: save.data.coins,
+            dayOfMonth: today,
+            daysInMonth: days,
+            doneDays: done,
+            streak: services.economy.currentStreak(),
+            playedToday: services.economy.isDailyDone(),
+            leadingBlanks: DailyScreen.mondayFirstBlanks(for: now, calendar: calendar),
+            onPlay: { play(.daily) },
+            onCoins: { tab = .shop }
+        )
+    }
+
+    // MARK: Shop
+
+    private func price(_ kind: ProductKind) -> String? {
+        return store.products[kind]?.displayPrice
+    }
+
+    private var shopScreen: some View {
+        RHShopScreen(
+            tab: $tab,
+            tabDots: tabDots,
+            coins: save.data.coins,
+            passActive: store.isPass,
+            removeAdsOwned: store.hasRemoveAds,
+            removeAdsPrice: price(.removeAds),
+            smallPackPrice: price(.coinsSmall),
+            mediumPackPrice: price(.coinsMedium),
+            largePackPrice: price(.coinsLarge),
+            ownedSkins: Set(save.data.ownedSkins.compactMap { RHSkin(rawValue: $0) }),
+            selectedSkin: activeSkin,
+            freeCoinsAvailable: director.isRewardedReady && services.config.values.ads.rewardedEnabled,
+            onCoins: {},
+            onSeePass: { openPass(from: "shop") },
+            onBuy: { kind in buy(kind) },
+            onFreeCoins: { watchFreeCoins() },
+            onUseSkin: { skin in useSkin(skin) },
+            onBuySkin: { skin in buySkin(skin) },
+            onTrySkin: { skin in trySkin(skin) }
+        )
+        .onAppear {
+            if store.products.isEmpty {
+                Task { await store.loadProducts() }
+            }
+        }
+    }
+
+    private func buy(_ kind: ProductKind) {
+        guard !store.isPurchasing else { return }
+        Task {
+            switch await store.buy(kind) {
+            case .success:
+                show(kind.isCoinPack ? "Thank you! Your coins are here." : "Thank you! No more forced ads.")
+            case .pending:
+                show("Your purchase is waiting for approval.")
+            case .cancelled:
+                break
+            case .failed:
+                show("The purchase did not go through. You can try again.")
+            }
+        }
+    }
+
+    private func watchFreeCoins() {
+        guard !isBusy else { return }
+        isBusy = true
+        Task {
+            let outcome = await services.watchRewarded(.booster)
+            isBusy = false
+            switch outcome {
+            case .earned:
+                services.economy.addCoins(RowhouseRules.freeCoins, source: "free_coins")
+                services.audio.play(.coin)
+            case .closedEarly:
+                show("The ad was closed early, so there is no reward.")
+            case .notAvailable:
+                show("No ad is available right now.")
+            }
+        }
+    }
+
+    private func useSkin(_ skin: RHSkin) {
+        if skin.isPassOnly && !store.isPass {
+            openPass(from: "skin")
+            return
+        }
+        save.update { $0.selectedSkin = skin.rawValue }
+    }
+
+    private func buySkin(_ skin: RHSkin) {
+        guard let price = skin.coinPrice else {
+            openPass(from: "skin")
+            return
+        }
+        if save.data.ownedSkins.contains(skin.rawValue) || price == 0 {
+            useSkin(skin)
+            return
+        }
+        guard services.economy.spendCoins(price, item: "skin_\(skin.rawValue)") else {
+            show("Not enough coins.")
+            return
+        }
+        services.audio.play(.coin)
+        save.update { data in
+            if !data.ownedSkins.contains(skin.rawValue) {
+                data.ownedSkins.append(skin.rawValue)
+            }
+            data.selectedSkin = skin.rawValue
+        }
+    }
+
+    /// "Try once": an ad, then one Classic game with this light. Memory only (RowhouseTrySkin), never selectedSkin.
+    private func trySkin(_ skin: RHSkin) {
+        guard !isBusy else { return }
+        isBusy = true
+        Task {
+            let outcome = await services.watchRewarded(.skinTryOut)
+            isBusy = false
+            switch outcome {
+            case .earned:
+                RowhouseTrySkin.current = skin.rawValue
+                route = .play(makeSession(.endless))
+            case .closedEarly:
+                show("The ad was closed early, so there is no reward.")
+            case .notAvailable:
+                show("No ad is available right now.")
+            }
+        }
+    }
+
+    // MARK: Pass (paywall)
+
+    private func openPass(from place: String) {
+        services.analytics.log(.paywallShown(from: place))
+        if store.products.isEmpty {
+            Task { await store.loadProducts() }
+        }
+        showsPass = true
+    }
+
+    private var yearlyPerMonth: String {
+        guard let product = store.products[.passYearly] else { return "…" }
+        let monthly: Decimal = product.price / Decimal(12)
+        return monthly.formatted(product.priceFormatStyle)
+    }
+
+    private var passScreen: some View {
+        ZStack {
+            PassScreen(
+                yearlyPrice: price(.passYearly) ?? "…",
+                monthlyPrice: price(.passMonthly) ?? "…",
+                yearlyPerMonth: yearlyPerMonth,
+                trialEligible: store.isTrialAvailable,
+                plan: $passPlan,
+                passActive: store.isPass,
+                isBusy: store.isPurchasing,
+                onSubscribe: { plan in subscribe(plan) },
+                onRestore: { restore() },
+                onTerms: { open(services.appConfig.termsURL) },
+                onPrivacy: { open(services.appConfig.privacyURL) },
+                onClose: { showsPass = false }
+            )
+            RowhouseToastLayer(text: note)
+        }
+    }
+
+    private func subscribe(_ plan: RHPassPlan) {
+        guard !store.isPass, !store.isPurchasing else { return }
+        let kind: ProductKind = plan == .yearly ? .passYearly : .passMonthly
+        Task {
+            switch await store.buy(kind) {
+            case .success:
+                showsPass = false
+                show("Thank you! No more forced ads.")
+            case .pending:
+                show("Your purchase is waiting for approval.")
+            case .cancelled:
+                break
+            case .failed:
+                show("The purchase did not go through. You can try again.")
+            }
+        }
+    }
+
+    private func restore() {
+        Task {
+            let found = await store.restore()
+            show(found ? "Your purchase is active again." : "No earlier purchase was found.")
+        }
+    }
+
+    // MARK: Settings
+
+    private var settingsSheet: some View {
+        SettingsSheet(
+            sound: setting(\.soundOn),
+            music: setting(\.musicOn),
+            vibration: setting(\.hapticsOn),
+            liftHigh: liftHighBinding,
+            version: appVersion,
+            onLanguage: {},
+            onHowToPlay: { showsSettings = false },
+            onHelp: { open(URL(string: "mailto:\(services.appConfig.supportEmail)")) },
+            onPrivacy: { open(services.appConfig.privacyURL) },
+            onAdChoices: { Task { await services.consent.showPrivacyOptions() } },
+            onTerms: { open(services.appConfig.termsURL) },
+            onRestore: { restore() },
+            onClose: { showsSettings = false }
+        )
+    }
+
+    private var appVersion: String {
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    }
+
+    private func setting(_ path: WritableKeyPath<GameSettings, Bool>) -> Binding<Bool> {
+        return Binding(
+            get: { save.data.settings[keyPath: path] },
+            set: { isOn in save.update { $0.settings[keyPath: path] = isOn } }
+        )
+    }
+
+    private var liftHighBinding: Binding<Bool> {
+        return Binding(
+            get: { (save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()).liftsHigh },
+            set: { isOn in
+                var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
+                progress.liftsHigh = isOn
+                save.setValue(progress, key: RowhouseProgress.key)
+            }
+        )
+    }
+
+    // MARK: Small things
+
+    private func open(_ url: URL?) {
+        guard let url = url else { return }
+        openURL(url)
+    }
+
+    private func tapFeel() {
+        services.audio.play(.button)
+        services.haptics.tap()
+    }
+
+    private func show(_ text: String) {
+        note = text
+        noteToken += 1
+        let token = noteToken
+        Task {
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            if token == noteToken { note = nil }
+        }
+    }
+}

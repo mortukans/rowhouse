@@ -1,0 +1,444 @@
+import SwiftUI
+
+/// Everything the Street screen shows. Plain values; the app shell fills it from the save.
+struct StreetModel: Equatable {
+    var coins: Int = 0
+    /// The next level to play (1...300; 301 once everything is built).
+    var currentLevel: Int = 1
+    /// Stars per finished level.
+    var stars: [Int: Int] = [:]
+    var classicBest: Int = 0
+    var dailyStreak: Int = 0
+    var dailyDoneToday: Bool = false
+    var giftAvailable: Bool = true
+    var hasPass: Bool = false
+    /// Window light id: candle, moon, rose, mint, aurora or glass.
+    var skin: String = "candle"
+    var isNight: Bool = false
+
+    /// Daily gift: 50 coins, 100 with the pass (ui.js COINS.gift / passGift). The ad doubles it.
+    var giftAmount: Int { return hasPass ? 100 : 50 }
+}
+
+/// 05_street: the home street. Values in, closures out.
+struct StreetScreen: View {
+    let model: StreetModel
+    @Binding var tab: RHTab
+    let cardFor: (Int) -> LevelCardModel
+    let onPlayLevel: (Int) -> Void
+    let onClassic: () -> Void
+    let onDaily: () -> Void
+    let onSettings: () -> Void
+    let onShop: () -> Void
+    let onPass: () -> Void
+    let onGiftTake: () -> Void
+    let onGiftWatchAd: () -> Void
+
+    @State private var worldInView: Int
+    @State private var cardLevel: Int? = nil
+    @State private var showGift: Bool = false
+
+    init(model: StreetModel,
+         tab: Binding<RHTab>,
+         cardFor: @escaping (Int) -> LevelCardModel,
+         onPlayLevel: @escaping (Int) -> Void,
+         onClassic: @escaping () -> Void,
+         onDaily: @escaping () -> Void,
+         onSettings: @escaping () -> Void,
+         onShop: @escaping () -> Void,
+         onPass: @escaping () -> Void,
+         onGiftTake: @escaping () -> Void,
+         onGiftWatchAd: @escaping () -> Void) {
+        self.model = model
+        self._tab = tab
+        self.cardFor = cardFor
+        self.onPlayLevel = onPlayLevel
+        self.onClassic = onClassic
+        self.onDaily = onDaily
+        self.onSettings = onSettings
+        self.onShop = onShop
+        self.onPass = onPass
+        self.onGiftTake = onGiftTake
+        self.onGiftWatchAd = onGiftWatchAd
+        let start: Int = min(RowhouseStreet.plotCount, max(1, model.currentLevel))
+        self._worldInView = State(initialValue: RowhouseStreet.world(of: start))
+    }
+
+    private var playLevel: Int { return min(RowhouseStreet.plotCount, max(1, model.currentLevel)) }
+    private var isHard: Bool { return playLevel % 10 == 0 }
+    /// Red dot on Daily until today's board is done.
+    private var tabDots: Set<RHTab> {
+        var dots: Set<RHTab> = []
+        if !model.dailyDoneToday { dots.insert(.daily) }
+        return dots
+    }
+
+    var body: some View {
+        ZStack {
+            StreetBackdrop(world: worldInView, isNight: model.isNight)
+
+            GeometryReader { geo in
+                streetLayer(size: geo.size)
+            }
+            .ignoresSafeArea()
+
+            hud
+
+            if let level = cardLevel {
+                LevelCardSheet(model: cardFor(level),
+                               onPlay: {
+                                   cardLevel = nil
+                                   onPlayLevel(level)
+                               },
+                               onClose: { cardLevel = nil })
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
+
+            if showGift {
+                DailyGiftSheet(amount: model.giftAmount,
+                               onWatchAd: { onGiftWatchAd() },
+                               onTake: {
+                                   showGift = false
+                                   onGiftTake()
+                               },
+                               onClose: { showGift = false })
+                    .transition(.opacity)
+                    .zIndex(11)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: cardLevel)
+        .animation(.easeOut(duration: 0.2), value: showGift)
+        .onChange(of: model.giftAvailable) { _, available in
+            // The shell grants the gift (also after the ad) and clears giftAvailable; the sheet goes with it.
+            if !available { showGift = false }
+        }
+    }
+
+    // MARK: - Street strip
+
+    private func streetLayer(size: CGSize) -> some View {
+        let h: CGFloat = size.height
+        let tile: CGFloat = CGFloat(RowhouseStreet.tileSize(screenHeight: Double(h)))
+        let ground: CGFloat = (h * 0.56).rounded() + 8
+        let up: CGFloat = StreetPlotView.above(tile: tile)
+        let stripHeight: CGFloat = up + StreetPlotView.below
+        return ZStack(alignment: .topLeading) {
+            StreetPavement()
+                .frame(width: size.width, height: 34)
+                .offset(y: ground - 2)
+                .allowsHitTesting(false)
+            StreetStrip(currentLevel: model.currentLevel,
+                        stars: model.stars,
+                        skin: model.skin,
+                        tile: tile,
+                        leadPad: (size.width * 0.42).rounded(),
+                        onTapPlot: { id in
+                            if id <= model.currentLevel { cardLevel = id }
+                        },
+                        onWorld: { world in
+                            if world != worldInView {
+                                withAnimation(.easeInOut(duration: 0.35)) { worldInView = world }
+                            }
+                        })
+                .frame(width: size.width, height: stripHeight)
+                .offset(y: ground - up)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    // MARK: - HUD
+
+    private var hud: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                topBar
+                streetName
+                    .padding(.top, 60)
+                HStack {
+                    Spacer()
+                    sideColumn
+                }
+                .padding(.trailing, 12)
+                .padding(.top, 62)
+            }
+            Spacer(minLength: 0)
+            lowButtons
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+            RHTabBar(selection: $tab, dots: tabDots)
+        }
+    }
+
+    private var topBar: some View {
+        HStack(alignment: .center) {
+            // Coin pill: its plus opens the shop.
+            Pill(icon: "coin", text: RowhouseStreet.grouped(model.coins), onPlus: { onShop() })
+            Spacer()
+            RHRoundButton(icon: "ic_gear", fallback: "gearshape.fill", size: 46, action: onSettings)
+                .accessibilityLabel("Settings") // set.title
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    private var streetName: some View {
+        let built: Int = RowhouseStreet.built(world: worldInView, currentLevel: model.currentLevel)
+        return VStack(spacing: 9) {
+            StreetSign(RowhouseStreet.worldName(worldInView), color: .blue, size: 30)
+            StreetProgressBar(built: built)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var sideColumn: some View {
+        VStack(spacing: 12) {
+            SideButton(image: "crown", title: "No-Ads Pass", action: onPass)          // pass.title
+            if model.giftAvailable {
+                SideButton(image: "gift", title: "Daily gift", action: { showGift = true }) // home.gift
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: model.giftAvailable)
+    }
+
+    private var lowButtons: some View {
+        VStack(spacing: 14) {
+            // home.level + home.hard
+            GlossyButton("Level \(playLevel)",
+                         color: isHard ? .red : .primary,
+                         height: .tall,
+                         icon: "ic_play",
+                         subtitle: isHard ? "Hard" : nil,
+                         badge: nil,
+                         action: { onPlayLevel(playLevel) })
+            HStack(spacing: 12) {
+                // home.classic + home.classicSub / home.classicNew
+                GlossyButton("Classic",
+                             color: .blue,
+                             height: .short,
+                             icon: "endless",
+                             subtitle: model.classicBest > 0 ? "Best \(RowhouseStreet.grouped(model.classicBest))" : "Play for hours",
+                             badge: nil,
+                             action: onClassic)
+                // home.daily + home.dailyDone / home.dailySub / home.dailyNew
+                GlossyButton("Daily Block",
+                             color: .cream,
+                             height: .short,
+                             icon: "calendar",
+                             subtitle: dailySubtitle,
+                             badge: nil,
+                             action: onDaily)
+            }
+        }
+    }
+
+    private var dailySubtitle: String {
+        if model.dailyDoneToday { return "Done for today" }
+        if model.dailyStreak > 1 { return "\(model.dailyStreak) day streak" }
+        return "New board today"
+    }
+}
+
+// MARK: - Pieces
+
+/// The scrolling row of 300 plots. Starts centred on the current plot and reports the street in view.
+private struct StreetStrip: View {
+    let currentLevel: Int
+    let stars: [Int: Int]
+    let skin: String
+    let tile: CGFloat
+    let leadPad: CGFloat
+    let onTapPlot: (Int) -> Void
+    let onWorld: (Int) -> Void
+
+    @State private var centred: Int? = nil
+
+    private var target: Int { return min(RowhouseStreet.plotCount, max(1, currentLevel)) }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 0) {
+                    Color.clear.frame(width: leadPad, height: 1)
+                    ForEach(RowhouseStreet.plotIDs, id: \.self) { id in
+                        StreetPlotView(id: id,
+                                       tile: tile,
+                                       currentLevel: currentLevel,
+                                       stars: stars[id] ?? 0,
+                                       skin: skin)
+                            .zIndex(id == currentLevel + 1 ? 1 : 0)
+                            .onTapGesture { onTapPlot(id) }
+                            .id(id)
+                    }
+                    Color.clear.frame(width: tile * 3, height: 1)
+                }
+                .scrollTargetLayout()
+            }
+            .scrollPosition(id: $centred, anchor: .center)
+            .onAppear {
+                let id: Int = target
+                proxy.scrollTo(id, anchor: .center)
+                if centred == nil { centred = id }
+            }
+            .onChange(of: currentLevel) { _, _ in
+                let id: Int = target
+                withAnimation(.easeInOut(duration: 0.6)) {
+                    proxy.scrollTo(id, anchor: .center)
+                }
+            }
+            .onChange(of: centred) { _, newValue in
+                if let id = newValue { onWorld(RowhouseStreet.world(of: id)) }
+            }
+        }
+    }
+}
+
+/// Full-screen bg_home_<world>_<day|night>, placed so its painted street line meets the plots.
+private struct StreetBackdrop: View {
+    let world: Int
+    let isNight: Bool
+
+    /// The art is 440 x 952 pt with its ground line at 56.2% of the height.
+    private static let aspect: CGFloat = 952.0 / 440.0
+    private static let groundInArt: CGFloat = 0.562
+
+    var body: some View {
+        GeometryReader { geo in
+            let W: CGFloat = geo.size.width
+            let H: CGFloat = geo.size.height
+            let fillHeight: Bool = H / max(1, W) > StreetBackdrop.aspect
+            let h: CGFloat = fillHeight ? H : W * StreetBackdrop.aspect
+            let w: CGFloat = fillHeight ? H / StreetBackdrop.aspect : W
+            let wanted: CGFloat = H * 0.56 - StreetBackdrop.groundInArt * h
+            let top: CGFloat = min(0, max(H - h, wanted))
+            let name: String = "bg_home_\(world)_\(isNight ? "night" : "day")"
+            ZStack {
+                Image(name)
+                    .resizable()
+                    .frame(width: w, height: h)
+                    .position(x: W / 2, y: top + h / 2)
+                    .id(name)
+                    .transition(.opacity)
+            }
+            .frame(width: W, height: H)
+            .clipped()
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+/// street.js pavement strip under the plots (static; the joints scroll with each plot).
+private struct StreetPavement: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(streetRGB(25, 12, 50, 0.35)).frame(height: 7).offset(y: 3)
+            Rectangle()
+                .fill(LinearGradient(colors: [streetRGB(243, 220, 200), streetRGB(196, 154, 156)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: 27)
+            Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1.5)
+            Rectangle().fill(streetRGB(110, 60, 90, 0.28)).frame(height: 1.2).offset(y: 13)
+            Rectangle().fill(streetRGB(123, 90, 120)).frame(height: 7).offset(y: 27)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// "N of 50 houses built" bar under the street sign (ui.js / style.css #home .prog).
+private struct StreetProgressBar: View {
+    let built: Int
+
+    var body: some View {
+        let width: CGFloat = 210
+        let fillWidth: CGFloat = max(16, (width - 6) * CGFloat(built) / 50)
+        ZStack(alignment: .leading) {
+            Capsule().fill(streetRGB(43, 31, 71, 0.82))
+            Capsule().strokeBorder(streetRGB(255, 232, 205, 0.35), lineWidth: 2)
+            if built > 0 {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(LinearGradient(colors: [streetRGB(255, 226, 122), streetRGB(255, 172, 31)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(width: fillWidth, height: 16)
+                    .padding(.leading, 3)
+            }
+            Text("\(built) of 50 houses built") // home.built
+                .font(RH.font(13, .bold))
+                .foregroundStyle(Color.white)
+                .shadow(color: streetRGB(43, 31, 71), radius: 1.5, x: 0, y: 1)
+                .frame(width: width, height: 22)
+        }
+        .frame(width: width, height: 22)
+    }
+}
+
+/// No-Ads Pass and Daily gift buttons on the right edge.
+private struct SideButton: View {
+    let image: String
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: -3) {
+                Image(image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 52, height: 52)
+                    .shadow(color: streetRGB(20, 8, 40, 0.35), radius: 4, x: 0, y: 5)
+                Text(title)
+                    .font(RH.font(12.5, .heavy))
+                    .foregroundStyle(Color.white)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(-2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: streetRGB(43, 31, 71), radius: 2, x: 0, y: 1)
+                    .frame(width: 64)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+#if DEBUG
+#Preview("Street, level 24") {
+    StreetPreviewHost()
+}
+
+private struct StreetPreviewHost: View {
+    @State private var tab: RHTab = .street
+    @State private var model: StreetModel = StreetModel(
+        coins: 640,
+        currentLevel: 24,
+        stars: [1: 3, 2: 3, 3: 2, 4: 3, 5: 1, 6: 3, 7: 2, 8: 3, 9: 3, 10: 3, 11: 2, 12: 3, 13: 3, 14: 1,
+                15: 3, 16: 2, 17: 3, 18: 3, 19: 2, 20: 3, 21: 1, 22: 2, 23: 3],
+        classicBest: 12430,
+        dailyStreak: 3,
+        dailyDoneToday: false,
+        giftAvailable: true,
+        hasPass: false,
+        skin: "candle",
+        isNight: false)
+
+    var body: some View {
+        StreetScreen(model: model,
+                     tab: $tab,
+                     cardFor: { id in
+                         LevelCardModel(level: id,
+                                        stars: model.stars[id] ?? 0,
+                                        goals: [RowhouseGoal(t: "cat", k: 0, need: 6, got: 0)],
+                                        isHard: id % 10 == 0,
+                                        isReplay: id < model.currentLevel)
+                     },
+                     onPlayLevel: { _ in },
+                     onClassic: {},
+                     onDaily: {},
+                     onSettings: {},
+                     onShop: {},
+                     onPass: {},
+                     onGiftTake: { model.giftAvailable = false; model.coins += model.giftAmount },
+                     onGiftWatchAd: { model.giftAvailable = false; model.coins += model.giftAmount * 2 })
+    }
+}
+#endif

@@ -10,11 +10,9 @@ struct RowhouseApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppShell(services: services, title: "Rowhouse", levelCount: 300) { session, isPaused in
-                RowhouseBoardView(session: session, isPaused: isPaused)
-            }
-            .preferredColorScheme(.dark)
-            .statusBarHidden()
+            RowhouseShell(services: services)
+                .preferredColorScheme(.dark)
+                .statusBarHidden()
         }
     }
 }

@@ -2,8 +2,8 @@ import SpriteKit
 import UIKit
 
 /// The board, the string of bulbs, the tray, and everything that moves on them. The rules live in RowhouseEngine;
-/// this class only shows what the engine returns. Numbers come from GAME-DESIGN.md sections 6 and 9 and from game.js.
-/// Spots marked PORT: are left for the developer, with the name of the function to copy.
+/// this class only shows what the engine returns. Numbers come from GAME-DESIGN.md sections 6 and 9, tokens.json and game.js.
+/// Effects (clears, words, bulbs, party, end) are in RowhouseBoardScene+Effects.swift.
 ///
 /// Order of every move: ask the engine first, then animate. The next piece can be picked up while the last one still flies.
 final class RowhouseBoardScene: SKScene {
@@ -15,45 +15,56 @@ final class RowhouseBoardScene: SKScene {
     /// Won or lost, sent after the last animation.
     var onEnd: ((RowhouseState) -> Void)?
     var onHaptic: ((RowhouseHaptic) -> Void)?
-    /// party, night, nightSoon, morning, combo, words.
+    /// party, night, nightSoon, morning.
     var onMessage: ((String, Int) -> Void)?
+    /// A cat, lantern, letter, snow or coin leaves the board: picture, goal ("cat", "lantern", "mail", "snow", "coins"),
+    /// start point in the SKView's own coordinates (UIKit, top left). The SwiftUI layer flies it to its counter.
+    var onFly: ((String, String, CGPoint) -> Void)?
+    /// Told to the outside after the crane has worked, so the counter can go down.
+    var onCraneUsed: (() -> Void)?
 
     private(set) var state: RowhouseState
     private(set) var previous: RowhouseState?
     let level: RowhouseLevel
     /// Window light: candle, moon, rose, mint, aurora or glass.
     var skin = "candle"
+    /// Settings: "Lift houses high above my finger". Off: 26 points instead of 58.
     var liftsHigh = true
     /// While true the next tap on a house is the crane.
-    var isPickingForCrane = false
+    var isPickingForCrane = false {
+        didSet { showCraneFrame() }
+    }
 
-    // MARK: Layout
+    // MARK: Layout (read by the effects extension)
 
-    private var cell: CGFloat = 45
-    private var boardOrigin = CGPoint.zero // bottom left corner of the 8 x 8 field
-    private var trayFrame = CGRect.zero
+    var cell: CGFloat = 45
+    /// Bottom left corner of the 8 x 8 field.
+    var boardOrigin = CGPoint.zero
+    var trayFrame = CGRect.zero
+    /// Top edge of the string of bulbs.
+    var bulbTop: CGFloat = 0
 
-    private let boardLayer = SKNode()
-    private let houseLayer = SKNode()
-    private let effectLayer = SKNode()
-    private let trayLayer = SKNode()
-    private let dragLayer = SKNode()
-    private let bulbLayer = SKNode()
+    let boardLayer = SKNode()
+    let bulbLayer = SKNode()
+    let houseLayer = SKNode()
+    let trayLayer = SKNode()
+    let effectLayer = SKNode()
+    let dragLayer = SKNode()
+    let particles = BoardParticles()
     private let boardPicture = SKSpriteNode(imageNamed: "board_base")
+    var trayPlate: SKNode?
+    var craneFrame: SKShapeNode?
 
-    private var houses: [HouseNode?] = [HouseNode?](repeating: nil, count: 64)
-    private var mailboxes: [Int: SKNode] = [:]
+    var houses: [HouseNode?] = [HouseNode?](repeating: nil, count: 64)
+    var mailboxes: [Int: SKNode] = [:]
     private var ghost: SKNode?
     private var lineGlow: SKNode?
-    private var isBuilt = false
+    var isBuilt = false
+    var bulbOn: [SKSpriteNode] = []
+    var moonLit: SKSpriteNode?
+    var moonGlow: SKSpriteNode?
 
-    private enum Drag {
-        static let lift: CGFloat = 58
-        static let lowLift: CGFloat = 26
-        static let gain: CGFloat = 1.14
-        static let magnet: CGFloat = 1.05
-        static let follow: CGFloat = 0.55
-    }
+    var isCalm: Bool { return UIAccessibility.isReduceMotionEnabled }
 
     private struct ActiveDrag {
         let slot: Int
@@ -64,13 +75,20 @@ final class RowhouseBoardScene: SKScene {
         let start: CGPoint
         /// UITouch.timestamp, the same clock as ProcessInfo.systemUptime.
         let startedAt: TimeInterval
+        /// Tray size divided by 1.03 board size: where the grow starts.
+        let startScale: CGFloat
+        /// Seconds since pick up, for the 170 ms grow.
+        var age: TimeInterval = 0
         /// True once the finger has moved 6 points or rested 180 ms. A short tap never places a piece.
         var isDragging = false
         var target: CGPoint
         var place: (row: Int, column: Int)?
+        var lineCount = 0
     }
 
     private var drag: ActiveDrag?
+    /// The tray slot whose piece is in the player's hand, if any.
+    var draggedSlot: Int? { return drag?.slot }
     private var lastTime: TimeInterval = 0
 
     init(level: RowhouseLevel, state: RowhouseState) {
@@ -88,13 +106,17 @@ final class RowhouseBoardScene: SKScene {
     }
 
     override func didMove(to view: SKView) {
+        // A second finger is ignored.
         view.isMultipleTouchEnabled = false
         guard !isBuilt else { return }
         isBuilt = true
+        // ignoresSiblingOrder is on: layers 1000 apart, houses inside by index (lower streets in front).
         for (index, layer) in [boardLayer, bulbLayer, houseLayer, trayLayer, effectLayer, dragLayer].enumerated() {
-            layer.zPosition = CGFloat(index * 100)
+            layer.zPosition = CGFloat(index * 1000)
             addChild(layer)
         }
+        particles.node.zPosition = 500
+        effectLayer.addChild(particles.node)
         boardLayer.addChild(boardPicture)
         layout()
         rebuild(animated: true)
@@ -108,36 +130,44 @@ final class RowhouseBoardScene: SKScene {
         rebuild(animated: false)
     }
 
-    /// Bulbs 24, board 8 cells + 16, gap, tray 84 to 128 points. The cell is the largest that fits both ways.
+    /// layout() in game.js: bulbs 24, board 8 cells + 16, 4 gap, tray 84 to 128. The cell is the largest that fits both ways.
+    /// Spare height goes above the bulbs, between board and tray, and under the tray, as in the prototype.
     private func layout() {
-        let scale = view?.contentScaleFactor ?? 3
-        let fromWidth = (size.width - 30) / 8
-        let fromHeight = (size.height - 24 - 16 - 8 - 84) / 8
+        let scale: CGFloat = view?.contentScaleFactor ?? 3
+        let fixed: CGFloat = 24 + 16 + 4 + 84
+        let fromWidth: CGFloat = (size.width - 30) / 8
+        let fromHeight: CGFloat = (size.height - fixed) / 8
         cell = max(24, floor(min(fromWidth, fromHeight) * scale) / scale)
-        let side = cell * 8
-        let spare = max(0, size.height - 24 - side - 16 - 8 - 84)
-        let trayHeight = 84 + min(44, spare * 0.6)
-        boardOrigin = CGPoint(x: (size.width - side) / 2, y: size.height - 24 - 8 - side)
-        trayFrame = CGRect(x: 8, y: boardOrigin.y - 16 - trayHeight, width: size.width - 16, height: trayHeight)
+        let side: CGFloat = cell * 8
+        let spare: CGFloat = max(0, size.height - fixed - side)
+        let trayHeight: CGFloat = 84 + min(44, spare * 0.6)
+        let rest: CGFloat = max(0, spare - (trayHeight - 84))
+        bulbTop = size.height - rest * 0.45
+        boardOrigin = CGPoint(x: floor((size.width - side) / 2), y: bulbTop - 24 - 8 - side)
+        let trayTop: CGFloat = boardOrigin.y - 8 - 4 - rest * 0.3
+        trayFrame = CGRect(x: 8, y: trayTop - trayHeight, width: size.width - 16, height: trayHeight)
         // board_base.png: 8 cells + 8 points of stone on every side + 14 points of shadow around it, drawn for a 51 point cell.
-        let picture = (51 * 8 + 16 + 28) as CGFloat
-        let ratio = (side + 16) / (51 * 8 + 16)
+        let picture: CGFloat = 51 * 8 + 16 + 28
+        let ratio: CGFloat = (side + 16) / (51 * 8 + 16)
         boardPicture.size = CGSize(width: picture * ratio, height: (picture + 10) * ratio)
-        boardPicture.position = CGPoint(x: size.width / 2, y: boardOrigin.y + side / 2 - 5 * ratio)
+        boardPicture.position = CGPoint(x: boardOrigin.x + side / 2, y: boardOrigin.y + side / 2 - 5 * ratio)
+        buildTrayPlate()
+        buildBulbs()
+        showCraneFrame()
     }
 
     // MARK: Points and cells
 
     /// Middle of the bottom edge of a cell. Houses stand on it, so squash works from the ground up.
-    private func ground(_ index: Int) -> CGPoint {
+    func ground(_ index: Int) -> CGPoint {
         return CGPoint(
             x: boardOrigin.x + (CGFloat(index & 7) + 0.5) * cell,
             y: boardOrigin.y + CGFloat(7 - (index >> 3)) * cell
         )
     }
 
-    private func middle(_ index: Int) -> CGPoint {
-        let point = ground(index)
+    func middle(_ index: Int) -> CGPoint {
+        let point: CGPoint = ground(index)
         return CGPoint(x: point.x, y: point.y + cell / 2)
     }
 
@@ -148,181 +178,105 @@ final class RowhouseBoardScene: SKScene {
         return row * 8 + column
     }
 
+    /// Centre of a piece whose top left cell is at row, column.
+    func pieceCentre(_ shape: RowhouseEngine.Shape, row: Int, column: Int) -> CGPoint {
+        return CGPoint(
+            x: boardOrigin.x + (CGFloat(column) + CGFloat(shape.width) / 2) * cell,
+            y: boardOrigin.y + (8 - CGFloat(row) - CGFloat(shape.height) / 2) * cell
+        )
+    }
+
     // MARK: Showing a state
 
     /// Puts the whole state on the screen at once. Used at the start, after undo, crane, new set and revive.
     private func rebuild(animated: Bool) {
         houseLayer.removeAllChildren()
+        ghost = nil
+        lineGlow = nil
         mailboxes.removeAll()
         houses = [HouseNode?](repeating: nil, count: 64)
+        let calm: Bool = isCalm
         for index in 0..<64 {
             showMailbox(index)
             guard state.col[index] != RowhouseEngine.empty else { continue }
-            let node = addHouse(index, from: state)
-            if animated {
-                node.setScale(0.01)
-                let order = Double(index & 7) * 0.028 + Double(7 - (index >> 3)) * 0.026
-                node.run(.sequence([.wait(forDuration: 0.06 + order), .bouncyScale(to: 1, duration: 0.3)]))
+            let node: HouseNode = addHouse(index, from: state)
+            if animated && !calm {
+                // Board builds column by column, bottom up: 300 ms, 28 ms per column.
+                node.setScale(0.001)
+                let order: Double = Double(index & 7) * 0.028 + Double(7 - (index >> 3)) * 0.026
+                node.run(.sequence([.wait(forDuration: 0.06 + order), .boardBackScale(from: 0.001, to: 1, duration: 0.3)]))
             }
         }
-        showBulbs()
+        updateBulbs(animated: false)
         showTray(animated: animated)
         updateWindows(animated: false)
         onState?(state)
     }
 
     @discardableResult
-    private func addHouse(_ index: Int, from source: RowhouseState) -> HouseNode {
+    func addHouse(_ index: Int, from source: RowhouseState) -> HouseNode {
         houses[index]?.removeFromParent()
         let node = HouseNode(
             colour: source.col[index], link: source.link[index], index: index, size: cell, skin: skin,
             isSnowy: source.snow[index] != 0, item: source.item[index]
         )
         node.position = ground(index)
-        node.zPosition = CGFloat(index) / 64
+        node.zPosition = CGFloat(index)
         houseLayer.addChild(node)
         houses[index] = node
         return node
     }
 
-    private func showMailbox(_ index: Int) {
-        mailboxes[index]?.removeFromParent()
-        mailboxes[index] = nil
-        guard state.mail[index] > 0 else { return }
-        let isFree = state.col[index] == RowhouseEngine.empty
-        let node = SKNode()
-        let picture = SKSpriteNode(imageNamed: isFree ? "mailbox" : "letter")
-        let width = cell * (isFree ? 0.88 : 0.5)
-        picture.size = CGSize(width: width, height: width)
-        picture.position = isFree ? .zero : CGPoint(x: cell * 0.25, y: cell * 0.25)
-        node.addChild(picture)
-        if state.mail[index] > 1 {
-            let badge = SKShapeNode(circleOfRadius: cell * 0.17)
-            badge.fillColor = SKColor(red: 1, green: 0.96, blue: 0.9, alpha: 1)
-            badge.lineWidth = 0
-            badge.position = CGPoint(x: cell * 0.36, y: cell * 0.36)
-            let number = SKLabelNode(fontNamed: BoardFont.heavy)
-            number.text = "\(state.mail[index])"
-            number.fontSize = cell * 0.27
-            number.fontColor = SKColor(red: 0.64, green: 0.13, blue: 0.19, alpha: 1)
-            number.verticalAlignmentMode = .center
-            badge.addChild(number)
-            node.addChild(badge)
-        }
-        node.position = middle(index)
-        node.zPosition = 2
-        houseLayer.addChild(node)
-        mailboxes[index] = node
-    }
-
     /// By day a window is lit when its fixed number is below meter x 0.85, so the town brightens as the player does well.
-    private func updateWindows(animated: Bool) {
-        let share = Double(state.night != 0 ? 100 : state.meter) / 100 * 0.85
+    func updateWindows(animated: Bool) {
+        let share: Double = Double(state.night != 0 ? 100 : state.meter) / 100 * 0.85
         for index in 0..<64 {
             guard let node = houses[index] else { continue }
-            let isLit = state.night != 0 || WindowNumber.value(index * 7 + 3) < share
+            let isLit: Bool = state.night != 0 || WindowNumber.value(index * 7 + 3) < share
             node.setLight(isLit ? 1 : 0, night: state.night != 0, duration: animated ? 0.33 : 0)
         }
-    }
-
-    /// 13 bulbs for the evening meter. PORT: the wire, the glow and the moon at the end, see drawBulbs in game.js.
-    private func showBulbs() {
-        bulbLayer.removeAllChildren()
-        let count = 13
-        let on = Double(state.night != 0 ? 100 : state.meter) / 100 * Double(count)
-        let left = boardOrigin.x
-        let width = cell * 8 - 26
-        for i in 0..<count {
-            let bulb = SKSpriteNode(imageNamed: Double(i) + 0.5 < on ? "bulb_on" : "bulb_off")
-            bulb.size = CGSize(width: 36, height: 36) // most of the picture is glow
-            bulb.position = CGPoint(
-                x: left + width * (CGFloat(i) + 0.5) / CGFloat(count),
-                y: boardOrigin.y + cell * 8 + 8 + 12
-            )
-            bulbLayer.addChild(bulb)
-        }
-    }
-
-    // MARK: Tray
-
-    private func traySize(_ shape: RowhouseEngine.Shape) -> CGFloat {
-        let slotWidth = trayFrame.width / 3
-        return min(cell * 0.72, (trayFrame.height - 14) / CGFloat(shape.height), (slotWidth - 14) / CGFloat(shape.width), 34)
-    }
-
-    private func trayCentre(_ slot: Int) -> CGPoint {
-        return CGPoint(x: trayFrame.minX + trayFrame.width / 3 * (CGFloat(slot) + 0.5), y: trayFrame.midY)
-    }
-
-    private func showTray(animated: Bool) {
-        trayLayer.removeAllChildren()
-        let plate = SKShapeNode(rect: trayFrame, cornerRadius: 20)
-        plate.fillColor = SKColor(red: 0.12, green: 0.05, blue: 0.21, alpha: 0.62)
-        plate.strokeColor = SKColor(red: 1, green: 0.91, blue: 0.8, alpha: 0.3)
-        plate.lineWidth = 1.5
-        plate.zPosition = -1
-        trayLayer.addChild(plate)
-        let occupied = RowhouseEngine.light(state).occupied
-        for slot in 0..<3 {
-            guard let piece = state.tray[slot] else { continue }
-            let shape = RowhouseEngine.shapes[piece.s]
-            let node = pieceNode(piece, size: traySize(shape), light: state.night != 0 ? 1 : 0)
-            node.name = "slot\(slot)"
-            node.position = trayCentre(slot)
-            node.alpha = RowhouseEngine.anyFit(occupied, shape) ? 1 : 0.34
-            trayLayer.addChild(node)
-            if animated {
-                node.setScale(0.01)
-                node.run(.sequence([.wait(forDuration: 0.07 * Double(slot)), .bouncyScale(to: 1, duration: 0.32)]))
-            }
-        }
-    }
-
-    /// A piece drawn around its own middle.
-    private func pieceNode(_ piece: RowhousePiece, size: CGFloat, light: CGFloat) -> SKNode {
-        let shape = RowhouseEngine.shapes[piece.s]
-        let node = SKNode()
-        for (q, part) in shape.cells.enumerated() {
-            let house = HouseNode(
-                colour: piece.c, link: piece.c < RowhouseEngine.lamp ? RowhouseEngine.pieceLink(shape, part) : 0,
-                index: q, size: size, skin: skin, isSnowy: false, item: q == piece.it ? RowhouseEngine.lantern : 0
-            )
-            house.setLight(light, night: state.night != 0, duration: 0)
-            house.position = CGPoint(
-                x: (CGFloat(part.column) + 0.5 - CGFloat(shape.width) / 2) * size,
-                y: (CGFloat(shape.height) / 2 - CGFloat(part.row) - 1) * size
-            )
-            node.addChild(house)
-        }
-        return node
     }
 
     // MARK: Touch
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard drag == nil, state.over == 0, let touch = touches.first else { return }
-        let point = touch.location(in: self)
+        let point: CGPoint = touch.location(in: self)
         clearHint()
         if isPickingForCrane {
             isPickingForCrane = false
-            if let index = cellIndex(at: point), ![RowhouseEngine.empty, RowhouseEngine.park].contains(state.col[index]) {
+            if let index = cellIndex(at: point), state.col[index] != RowhouseEngine.empty, state.col[index] != RowhouseEngine.park {
                 useCrane(at: index)
+            } else {
+                onState?(state) // the crane is put away; the helper bar follows
             }
             return
         }
-        guard trayFrame.insetBy(dx: 0, dy: -10).contains(point) else { return }
-        let slot = min(2, max(0, Int((point.x - trayFrame.minX) / (trayFrame.width / 3))))
-        guard let piece = state.tray[slot] else { return }
-        let shape = RowhouseEngine.shapes[piece.s]
-        let node = pieceNode(piece, size: cell * 1.03, light: state.night != 0 ? 1 : 0)
-        node.position = trayCentre(slot)
-        node.setScale(traySize(shape) / (cell * 1.03))
-        node.run(.bouncyScale(to: 1, duration: 0.17))
+        // Anywhere in a third of the tray, a little above and below it too.
+        guard point.y >= trayFrame.minY - 6, point.y <= trayFrame.maxY + 10 else { return }
+        let slot: Int = min(2, max(0, Int(floor((point.x - 12) / slotSpan))))
+        guard let piece = state.tray[slot], let holder = trayLayer.childNode(withName: "slot\(slot)") else { return }
+        let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
+        let big: CGFloat = cell * BoardTokens.dragScale
+        let node: SKNode = pieceNode(piece, size: big, light: state.night != 0 ? 1 : 0)
+        let startScale: CGFloat = traySize(shape) / big
+        node.position = holder.position
+        node.setScale(startScale)
+        // Soft shadow under the piece, as drawDrag: one dark chip per cell, 5 right and 13 down.
+        for part in shape.cells {
+            let shadow = SKSpriteNode(color: SKColor(red: 0.063, green: 0.024, blue: 0.141, alpha: 0.3),
+                                      size: CGSize(width: big, height: big))
+            shadow.position = CGPoint(
+                x: (CGFloat(part.column) + 0.5 - CGFloat(shape.width) / 2) * big + 5,
+                y: (CGFloat(shape.height) / 2 - CGFloat(part.row) - 0.5) * big - 13)
+            shadow.zPosition = -1
+            node.addChild(shadow)
+        }
         dragLayer.addChild(node)
-        trayLayer.childNode(withName: "slot\(slot)")?.isHidden = true
+        holder.isHidden = true
         drag = ActiveDrag(
             slot: slot, piece: piece, shape: shape, node: node, touch: touch,
-            start: point, startedAt: touch.timestamp, target: point, place: nil)
+            start: point, startedAt: touch.timestamp, startScale: startScale, target: node.position, place: nil)
         aim(at: point)
         onSound?("pick_up")
         onHaptic?(.light)
@@ -339,28 +293,32 @@ final class RowhouseBoardScene: SKScene {
             drag = nil
             drop(active, row: place.row, column: place.column)
         } else {
-            let point = active.touch.location(in: self)
-            let hasMoved = hypot(point.x - active.start.x, point.y - active.start.y) > 24
+            let point: CGPoint = active.touch.location(in: self)
+            let hasMoved: Bool = hypot(point.x - active.start.x, point.y - active.start.y) > 24
             cancelDrag()
             if hasMoved {
                 onSound?("no_fit")
                 onHaptic?(.soft)
+            } else {
+                wiggle(active.slot)
             }
         }
     }
 
+    /// A phone call or a system gesture: the piece goes back to the tray.
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         cancelDrag()
     }
 
-    /// The piece moves 1.14 times the finger's way and floats 58 points above it, so every corner is in reach and in sight.
+    /// aimDrag in game.js. The piece moves 1.14 times the finger's way and floats 58 points above it,
+    /// so every corner is in reach and in sight. Ghost: the nearest legal place within 1.05 cells.
     private func aim(at point: CGPoint) {
         guard var active = drag else { return }
-        let lift = liftsHigh ? Drag.lift : Drag.lowLift
-        let height = CGFloat(active.shape.height) * cell
-        let width = CGFloat(active.shape.width) * cell
-        let x = active.start.x + (point.x - active.start.x) * Drag.gain
-        let y = active.start.y + (point.y - active.start.y) * Drag.gain
+        let lift: CGFloat = liftsHigh ? BoardTokens.lift : BoardTokens.lowLift
+        let height: CGFloat = CGFloat(active.shape.height) * cell
+        let width: CGFloat = CGFloat(active.shape.width) * cell
+        let x: CGFloat = active.start.x + (point.x - active.start.x) * BoardTokens.gain
+        let y: CGFloat = active.start.y + (point.y - active.start.y) * BoardTokens.gain
         active.target = CGPoint(
             x: min(size.width + cell * 0.4 - width / 2, max(width / 2 - cell * 0.4, x)),
             y: y + lift + height / 2
@@ -371,45 +329,67 @@ final class RowhouseBoardScene: SKScene {
             active.isDragging = true
         }
 
-        // The nearest legal place within 1.05 cells. Row and column of the top left corner, with fractions.
-        let column = (active.target.x - width / 2 - boardOrigin.x) / cell
-        let row = (boardOrigin.y + cell * 8 - active.target.y - height / 2) / cell
+        // Row and column of the top left corner, with fractions. canPlace runs for at most four cells.
+        let column: CGFloat = (active.target.x - width / 2 - boardOrigin.x) / cell
+        let row: CGFloat = (boardOrigin.y + cell * 8 - active.target.y - height / 2) / cell
         var best: (row: Int, column: Int)?
-        var distance = Drag.magnet
-        for r in Int(floor(row))...(Int(floor(row)) + 1) {
-            for c in Int(floor(column))...(Int(floor(column)) + 1) {
-                let q = hypot(CGFloat(r) - row, CGFloat(c) - column)
-                if active.isDragging && q < distance && RowhouseEngine.canPlace(state, slot: active.slot, row: r, column: c) {
-                    distance = q
-                    best = (row: r, column: c)
+        var distance: CGFloat = BoardTokens.magnet
+        if active.isDragging {
+            let firstRow = Int(floor(row))
+            let firstColumn = Int(floor(column))
+            for r in firstRow...(firstRow + 1) {
+                for c in firstColumn...(firstColumn + 1) {
+                    let q: CGFloat = hypot(CGFloat(r) - row, CGFloat(c) - column)
+                    if q < distance && RowhouseEngine.canPlace(state, slot: active.slot, row: r, column: c) {
+                        distance = q
+                        best = (row: r, column: c)
+                    }
                 }
             }
         }
-        let hasChanged = best?.row != active.place?.row || best?.column != active.place?.column
+        let hasChanged: Bool = best?.row != active.place?.row || best?.column != active.place?.column
         active.place = best
         drag = active
         if hasChanged { showGhost() }
     }
 
+    /// The ghost: real tiles at 62%, one white outline around the whole piece. If the drop would fill a line,
+    /// every window of that line lights up now and a gold frame appears.
     private func showGhost() {
         ghost?.removeFromParent()
         lineGlow?.removeFromParent()
         ghost = nil
         lineGlow = nil
         updateWindows(animated: true)
-        guard let active = drag, let place = active.place else { return }
-        let lines = RowhouseEngine.preview(state, slot: active.slot, row: place.row, column: place.column)
-        let isClear = lines.count > 0
-        let node = pieceNode(active.piece, size: cell, light: isClear || state.night != 0 ? 1 : 0)
-        node.alpha = 0.62
-        node.position = CGPoint(
-            x: boardOrigin.x + (CGFloat(place.column) + CGFloat(active.shape.width) / 2) * cell,
-            y: boardOrigin.y + (8 - CGFloat(place.row) - CGFloat(active.shape.height) / 2) * cell
-        )
-        node.zPosition = 10
-        // PORT: the white outline around the whole piece, see "gh" in drawPlay.
-        houseLayer.addChild(node)
-        ghost = node
+        guard var active = drag else { return }
+        guard let place = active.place else {
+            if active.lineCount > 0 { setPieceLight(active.node, state.night != 0 ? 1 : 0) }
+            active.lineCount = 0
+            drag = active
+            return
+        }
+        let lines: RowhouseEngine.Lines = RowhouseEngine.preview(state, slot: active.slot, row: place.row, column: place.column)
+        let isClear: Bool = lines.count > 0
+        if isClear != (active.lineCount > 0) {
+            setPieceLight(active.node, isClear || state.night != 0 ? 1 : 0)
+        }
+        active.lineCount = lines.count
+        drag = active
+
+        let holder = SKNode()
+        holder.position = pieceCentre(active.shape, row: place.row, column: place.column)
+        holder.zPosition = 70
+        let tiles: SKNode = pieceNode(active.piece, size: cell, light: isClear || state.night != 0 ? 1 : 0)
+        tiles.alpha = 0.62
+        holder.addChild(tiles)
+        let outline = SKShapeNode(path: outlinePath(active.shape))
+        outline.strokeColor = SKColor(white: 1, alpha: 0.92)
+        outline.lineWidth = 2.2
+        outline.lineCap = .round
+        outline.zPosition = 1
+        holder.addChild(outline)
+        houseLayer.addChild(holder)
+        ghost = holder
 
         guard isClear else {
             onHaptic?(.tick)
@@ -417,62 +397,86 @@ final class RowhouseBoardScene: SKScene {
         }
         onHaptic?(.light)
         let glow = SKNode()
-        glow.zPosition = 9
-        for line in lines.rows + lines.columns.map({ $0 + 8 }) {
+        glow.zPosition = 69
+        for line in lines.rows + lines.columns.map({ (c: Int) -> Int in c + 8 }) {
             let frame = SKShapeNode(rect: lineFrame(line).insetBy(dx: 1, dy: 1), cornerRadius: 8)
-            frame.strokeColor = SKColor(red: 1, green: 0.89, blue: 0.48, alpha: 1)
-            frame.fillColor = SKColor(red: 1, green: 0.82, blue: 0.43, alpha: 0.14)
+            frame.strokeColor = SKColor(red: 1, green: 0.886, blue: 0.478, alpha: 1)
+            frame.fillColor = SKColor(red: 1, green: 0.824, blue: 0.431, alpha: 0.14)
             frame.lineWidth = 3
             glow.addChild(frame)
             for index in RowhouseEngine.lineCells(line) {
                 houses[index]?.setLight(1, night: state.night != 0, duration: 0.12)
             }
         }
-        glow.run(.repeatForever(.sequence([.fadeAlpha(to: 0.55, duration: 0.35), .fadeAlpha(to: 1, duration: 0.35)])))
+        if !isCalm {
+            glow.run(.repeatForever(.sequence([.fadeAlpha(to: 0.5, duration: 0.35), .fadeAlpha(to: 1, duration: 0.35)])))
+        }
         houseLayer.addChild(glow)
         lineGlow = glow
     }
 
-    private func lineFrame(_ line: Int) -> CGRect {
-        if line < 8 {
-            return CGRect(x: boardOrigin.x, y: boardOrigin.y + CGFloat(7 - line) * cell, width: cell * 8, height: cell)
-        }
-        return CGRect(x: boardOrigin.x + CGFloat(line - 8) * cell, y: boardOrigin.y, width: cell, height: cell * 8)
-    }
-
+    /// The piece flies back to its place in the tray in 240 ms, with a little overshoot.
     private func cancelDrag() {
         guard let active = drag else { return }
         drag = nil
         showGhost()
-        let back = SKAction.group([
-            .move(to: trayCentre(active.slot), duration: 0.24),
-            .scale(to: traySize(active.shape) / (cell * 1.03), duration: 0.24)
-        ])
-        back.timingMode = .easeOut
-        active.node.run(.sequence([back, .run { [weak self] in
+        let node: SKNode = active.node
+        node.removeAllActions()
+        let from: CGPoint = node.position
+        let fromScale: CGFloat = node.xScale
+        let fromAngle: CGFloat = node.zRotation
+        let to: CGPoint = trayCentre(active.slot)
+        let back = SKAction.boardTween(BoardTokens.back, ease: BoardEase.back) { (moving: SKNode, k: CGFloat) in
+            moving.position = CGPoint(x: BoardEase.lerp(from.x, to.x, k), y: BoardEase.lerp(from.y, to.y, k))
+            moving.setScale(max(0.01, BoardEase.lerp(fromScale, active.startScale, k)))
+            moving.zRotation = BoardEase.lerp(fromAngle, 0, k)
+        }
+        node.run(.sequence([back, .run { [weak self] in
             self?.trayLayer.childNode(withName: "slot\(active.slot)")?.isHidden = false
         }, .removeFromParent()]))
     }
 
-    /// Follow with 55% per frame at 60 fps, corrected by the real frame time, and lean a little into the movement.
+    /// wiggle() in game.js: a short tap shakes the piece in the tray, 260 ms.
+    private func wiggle(_ slot: Int) {
+        guard !isCalm else { return }
+        run(.wait(forDuration: BoardTokens.back)) { [weak self] in
+            guard let self = self, let holder = self.trayLayer.childNode(withName: "slot\(slot)") else { return }
+            let base: CGPoint = self.trayCentre(slot)
+            let shake = SKAction.customAction(withDuration: 0.26) { (node: SKNode, elapsed: CGFloat) in
+                let u: CGFloat = BoardEase.clamp01(elapsed / 0.26)
+                node.position = CGPoint(x: base.x + sin(u * 18) * (1 - u) * 4, y: base.y)
+            }
+            holder.run(.sequence([shake, .move(to: base, duration: 0)]))
+        }
+    }
+
+    /// Follow with 55% of the gap per frame at 60 fps, corrected by the real frame time (120 Hz too),
+    /// grow in 170 ms with a small overshoot, and lean up to 4 degrees into the movement.
     override func update(_ currentTime: TimeInterval) {
-        let step = lastTime == 0 ? 1.0 / 60 : min(0.05, currentTime - lastTime)
+        let step: TimeInterval = lastTime == 0 ? 1.0 / 60 : min(0.05, max(0, currentTime - lastTime))
         lastTime = currentTime
+        particles.update(CGFloat(step), floor: 0)
         if let waiting = drag, !waiting.isDragging { aim(at: waiting.touch.location(in: self)) }
-        guard let active = drag else { return }
-        let part = 1 - pow(1 - Drag.follow, CGFloat(step * 60))
-        let node = active.node
-        let dx = active.target.x - node.position.x
-        node.position.x += dx * part
-        node.position.y += (active.target.y - node.position.y) * part
-        let tilt = UIAccessibility.isReduceMotionEnabled ? 0 : max(-0.07, min(0.07, -dx * 0.0022))
-        node.zRotation += (tilt - node.zRotation) * 0.2
+        guard var active = drag else { return }
+        active.age += step
+        drag?.age = active.age
+        let node: SKNode = active.node
+        let grow: CGFloat = BoardEase.clamp01(CGFloat(active.age / BoardTokens.pickUp))
+        node.setScale(max(0.01, BoardEase.lerp(active.startScale, 1, BoardEase.back(grow))))
+        let part: CGFloat = 1 - pow(1 - BoardTokens.follow, CGFloat(step * 60))
+        let dx: CGFloat = active.target.x - node.position.x
+        node.position = CGPoint(
+            x: node.position.x + dx * part,
+            y: node.position.y + (active.target.y - node.position.y) * part)
+        let tilt: CGFloat = isCalm ? 0 : max(-BoardTokens.maxTilt, min(BoardTokens.maxTilt, -dx * 0.0022))
+        let lean: CGFloat = 1 - pow(0.8, CGFloat(step * 60))
+        node.zRotation += (tilt - node.zRotation) * lean
     }
 
     // MARK: One move
 
     private func drop(_ active: ActiveDrag, row: Int, column: Int) {
-        let old = state
+        let old: RowhouseState = state
         let result = RowhouseEngine.place(old, slot: active.slot, row: row, column: column)
         guard let events = result.events else {
             drag = active
@@ -487,7 +491,7 @@ final class RowhouseBoardScene: SKScene {
         state = result.state
 
         // The board as it looked between landing and clearing: old houses plus the new piece.
-        var landed = old
+        var landed: RowhouseState = old
         for (q, index) in events.placed.enumerated() {
             landed.col[index] = active.piece.c
             landed.link[index] = active.piece.c < RowhouseEngine.lamp
@@ -495,21 +499,35 @@ final class RowhouseBoardScene: SKScene {
             landed.item[index] = q == active.piece.it ? RowhouseEngine.lantern : 0
         }
 
-        active.node.removeAllActions()
-        let target = CGPoint(
-            x: boardOrigin.x + (CGFloat(column) + CGFloat(active.shape.width) / 2) * cell,
-            y: boardOrigin.y + (8 - CGFloat(row) - CGFloat(active.shape.height) / 2) * cell
-        )
-        let fly = SKAction.group([
-            .move(to: target, duration: 0.09), .scale(to: 1 / 1.03, duration: 0.09), .rotate(toAngle: 0, duration: 0.09)
-        ])
-        fly.timingMode = .easeOut
-        active.node.run(.sequence([fly, .removeFromParent()]))
+        // 90 ms flight to the board, ease out.
+        let node: SKNode = active.node
+        node.removeAllActions()
+        let from: CGPoint = node.position
+        let fromScale: CGFloat = node.xScale
+        let fromAngle: CGFloat = node.zRotation
+        let to: CGPoint = pieceCentre(active.shape, row: row, column: column)
+        let endScale: CGFloat = 1 / BoardTokens.dragScale
+        let fly = SKAction.boardTween(BoardTokens.drop, ease: BoardEase.out) { (moving: SKNode, k: CGFloat) in
+            moving.position = CGPoint(x: BoardEase.lerp(from.x, to.x, k), y: BoardEase.lerp(from.y, to.y, k))
+            moving.setScale(BoardEase.lerp(fromScale, endScale, k))
+            moving.zRotation = BoardEase.lerp(fromAngle, 0, k)
+        }
+        node.run(.sequence([fly, .removeFromParent()]))
 
+        // Landing: squash from the ground line and dust at the feet of the lowest cells.
+        let cleared = Set<Int>(events.cleared)
         for index in events.placed {
-            let node = addHouse(index, from: landed)
-            node.alpha = 0
-            node.run(.sequence([.wait(forDuration: 0.09), .fadeIn(withDuration: 0.01), .squash()]))
+            let house: HouseNode = addHouse(index, from: landed)
+            if cleared.contains(index) { continue }
+            house.alpha = 0
+            house.run(.sequence([.wait(forDuration: BoardTokens.drop), .fadeIn(withDuration: 0.01), .boardSquash()]))
+            let isLowest: Bool = (index >> 3) == 7 || state.col[index + 8] == RowhouseEngine.empty
+            if isLowest {
+                let foot: CGPoint = ground(index)
+                run(.wait(forDuration: BoardTokens.drop)) { [weak self] in
+                    self?.particles.dust(at: foot, width: self?.cell ?? 40)
+                }
+            }
         }
         onSound?("place")
         onHaptic?(.medium)
@@ -517,11 +535,13 @@ final class RowhouseBoardScene: SKScene {
         if events.rows.isEmpty && events.cols.isEmpty {
             relinkHouses()
             updateWindows(animated: true)
+            let top = CGPoint(x: to.x, y: to.y + CGFloat(active.shape.height) * cell / 2)
+            floatWords(["+\(events.gained)"], at: top, small: true)
         } else {
-            clear(events, from: (row: row, column: column), before: landed)
+            clear(events, piece: active.piece, from: (row: row, column: column), before: landed)
         }
         for index in Set(events.placed + events.mail) { showMailbox(index) }
-        showBulbs()
+        updateBulbs(animated: true)
         showTray(animated: events.dealt != 0)
         if events.nightStart != 0 { message("night", 0, after: events.cleared.isEmpty ? 0.25 : 0.7, sound: "night_falls") }
         if events.nightEnd != 0 { message("morning", 0, after: 0.4) }
@@ -531,88 +551,11 @@ final class RowhouseBoardScene: SKScene {
         finishIfOver(after: events.cleared.isEmpty ? 0.52 : 0.95)
     }
 
-    /// Beam, then every house grows, hops and goes out, 30 ms later per cell away from the drop.
-    private func clear(_ events: RowhouseEvents, from origin: (row: Int, column: Int), before: RowhouseState) {
-        let isParty = !events.parties.isEmpty
-        for line in events.rows + events.cols.map({ $0 + 8 }) {
-            let frame = lineFrame(line)
-            let beam = SKSpriteNode(imageNamed: line < 8 ? "beam_h" : "beam_v")
-            beam.blendMode = .add
-            beam.position = CGPoint(x: frame.midX, y: frame.midY)
-            beam.size = CGSize(width: line < 8 ? cell * 8 + 32 : cell * 1.3, height: line < 8 ? cell * 1.3 : cell * 8 + 32)
-            beam.alpha = 0
-            effectLayer.addChild(beam)
-            let rise = SKAction.fadeAlpha(to: 0.85, duration: 0.28)
-            rise.timingMode = .easeOut
-            beam.run(.sequence([rise, .fadeOut(withDuration: 0.28), .removeFromParent()]))
-        }
-        for index in events.cleared {
-            let distance = max(abs((index >> 3) - origin.row), abs((index & 7) - origin.column))
-            let wait = Double(distance) * 0.03 + (isParty ? 0.26 : 0.06) + 0.09
-            guard let node = houses[index] else { continue }
-            houses[index] = nil
-            node.zPosition = 20
-            node.setLight(1, night: false, duration: 0.05)
-            let grow = SKAction.group([.scale(to: 1.2, duration: 0.1), .moveBy(x: 0, y: cell * 0.22, duration: 0.1)])
-            grow.timingMode = .easeOut
-            let vanish = SKAction.group([.scale(to: 0.01, duration: 0.2), .moveBy(x: 0, y: -cell * 0.1, duration: 0.2)])
-            vanish.timingMode = .easeIn
-            let colour = before.col[index]
-            node.run(.sequence([
-                .wait(forDuration: wait), grow,
-                .run { [weak self] in self?.sparks(at: index, colour: colour) },
-                vanish, .removeFromParent()
-            ]))
-        }
-        for index in events.melted {
-            houses[index]?.melt()
-            sparks(at: index, colour: 6)
-        }
-        for (n, item) in events.items.enumerated() where item.t == "cat" && n < 2 {
-            run(.sequence([.wait(forDuration: 0.14 + Double(n) * 0.08), .run { [weak self] in self?.onSound?("cat_meow") }]))
-        }
-        // PORT: cats, lanterns and letters fly on an arc to their goal counter in 620 ms (flyIcon), points and words (floatText).
-        relinkHouses()
-        updateWindows(animated: true)
-        onSound?("line_clear")
-        onHaptic?(.double)
-        if !events.mail.isEmpty { onSound?("doorbell") }
-        if events.combo > 1 { message("combo", events.combo, after: 0.2, sound: "combo\(min(5, events.combo - 1))") }
-        if isParty {
-            message("party", events.parties.count, after: 0.2, sound: "street_party")
-            confetti()
-        }
-        shake(events.rows.count + events.cols.count > 1 ? 5 : 2.5)
-    }
-
     /// After a clear a cut house gets a new roof or a new door. The engine has already decided which.
-    private func relinkHouses() {
+    func relinkHouses() {
         for index in 0..<64 {
             houses[index]?.setLink(state.link[index])
         }
-    }
-
-    private func finishIfOver(after delay: TimeInterval) {
-        guard state.over != 0 else { return }
-        if state.over == 2 {
-            run(.sequence([.wait(forDuration: delay), .run { [weak self] in
-                guard let self = self else { return }
-                self.onEnd?(self.state)
-            }]))
-            return
-        }
-        // Lost: the windows go dark from the top street down, then the revive offer.
-        for index in 0..<64 {
-            let wait = delay + Double(index >> 3) * 0.07 + Double(index & 7) * 0.012
-            houses[index]?.run(.sequence([.wait(forDuration: wait), .run { [weak self] in self?.houses[index]?.goDark() }]))
-        }
-        run(.sequence([
-            .wait(forDuration: delay), .run { [weak self] in self?.onSound?("fail") },
-            .wait(forDuration: 1), .run { [weak self] in
-                guard let self = self else { return }
-                self.onEnd?(self.state)
-            }
-        ]))
     }
 
     // MARK: Helpers. Each returns false when it did nothing, so the counter only goes down when it worked.
@@ -638,24 +581,26 @@ final class RowhouseBoardScene: SKScene {
         return true
     }
 
-    /// Told to the outside after the crane has worked, so the counter can go down.
-    var onCraneUsed: (() -> Void)?
-
     private func useCrane(at index: Int) {
         previous = nil
         let result = RowhouseEngine.crane(state, cell: index)
         liftAway(result.events.cleared)
         state = result.state
+        for item in result.events.items {
+            let picture: String = item.t == "cat" ? "cat_ginger" : "lantern"
+            fly(picture, goal: item.t, from: item.i, after: 0)
+        }
         onSound?("unlock")
         onCraneUsed?()
         onState?(state)
+        shake(3)
         finishIfOver(after: 0.5)
     }
 
     func revive() {
         previous = nil
         let result = RowhouseEngine.revive(state)
-        let gone = result.events.cleared
+        let gone: [Int] = result.events.cleared
         for index in 0..<64 where !gone.contains(index) { houses[index]?.goLight() }
         liftAway(gone)
         state = result.state
@@ -670,34 +615,36 @@ final class RowhouseBoardScene: SKScene {
         for index in indices {
             guard let node = houses[index] else { continue }
             houses[index] = nil
-            node.zPosition = 20
+            node.zPosition = 64 + CGFloat(index)
+            node.setLight(1, night: false, duration: 0.05)
             let up = SKAction.group([.moveBy(x: 0, y: 260, duration: 0.52), .fadeOut(withDuration: 0.52)])
             up.timingMode = .easeIn
             node.run(.sequence([.wait(forDuration: Double(index & 7) * 0.03), up, .removeFromParent()]))
+            particles.burst(at: middle(index), colour: SKColor(red: 1, green: 0.914, blue: 0.812, alpha: 1), count: 8)
         }
-        run(.sequence([.wait(forDuration: 0.05), .run { [weak self] in
-            self?.relinkHouses()
-            for index in 0..<64 { self?.showMailbox(index) }
-            self?.showTray(animated: false)
-        }]))
+        run(.wait(forDuration: 0.05)) { [weak self] in
+            guard let self = self else { return }
+            self.relinkHouses()
+            for index in 0..<64 { self.showMailbox(index) }
+            self.updateWindows(animated: true)
+            self.updateBulbs(animated: true)
+            self.showTray(animated: false)
+        }
     }
 
     /// Plans on a background thread, then shows the first move until the next touch.
     func showHint() {
-        let current = state
+        let current: RowhouseState = state
         Task { @MainActor [weak self] in
             let plan = await Task.detached(priority: .userInitiated) { RowhousePlanner.safePlan(current) }.value
             guard let self = self, self.state == current, let move = plan?.first, let piece = current.tray[move.slot] else { return }
             self.clearHint()
-            let shape = RowhouseEngine.shapes[piece.s]
-            let node = self.pieceNode(piece, size: self.cell, light: 0)
+            let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
+            let node: SKNode = self.pieceNode(piece, size: self.cell, light: 0)
             node.name = "hint"
             node.alpha = 0.68
-            node.zPosition = 10
-            node.position = CGPoint(
-                x: self.boardOrigin.x + (CGFloat(move.column) + CGFloat(shape.width) / 2) * self.cell,
-                y: self.boardOrigin.y + (8 - CGFloat(move.row) - CGFloat(shape.height) / 2) * self.cell
-            )
+            node.zPosition = 70
+            node.position = self.pieceCentre(shape, row: move.row, column: move.column)
             node.run(.repeatForever(.sequence([.fadeAlpha(to: 0.82, duration: 0.6), .fadeAlpha(to: 0.54, duration: 0.6)])))
             self.houseLayer.addChild(node)
             self.onSound?("hint")
@@ -708,93 +655,16 @@ final class RowhouseBoardScene: SKScene {
         houseLayer.childNode(withName: "hint")?.removeFromParent()
     }
 
-    // MARK: Effects
-
-    private func message(_ kind: String, _ number: Int, after delay: TimeInterval, sound: String? = nil) {
-        run(.sequence([.wait(forDuration: delay), .run { [weak self] in
+    func message(_ kind: String, _ number: Int, after delay: TimeInterval, sound: String? = nil) {
+        run(.wait(forDuration: delay)) { [weak self] in
             if let sound = sound { self?.onSound?(sound) }
             self?.onMessage?(kind, number)
-        }]))
-    }
-
-    /// Six sparks per house in the house colour, one in three a star. Shared textures, so this stays one draw call.
-    private func sparks(at index: Int, colour: Int) {
-        let start = middle(index)
-        for k in 0..<6 {
-            let spark = SKSpriteNode(imageNamed: k % 3 == 0 ? "fx_star" : "fx_chip")
-            spark.size = CGSize(width: 9, height: 9)
-            spark.color = k % 3 == 0 ? SKColor(red: 1, green: 0.94, blue: 0.69, alpha: 1) : HouseColour.spark(colour)
-            spark.colorBlendFactor = 1
-            spark.position = start
-            effectLayer.addChild(spark)
-            let angle = CGFloat.random(in: 0...(2 * .pi))
-            let speed = CGFloat.random(in: 52...156)
-            let life = Double.random(in: 0.6...0.9)
-            let vx = cos(angle) * speed
-            let vy = sin(angle) * speed + 60
-            let path = SKAction.customAction(withDuration: life) { node, time in
-                node.position = CGPoint(x: start.x + vx * time, y: start.y + vy * time - 210 * time * time)
-            }
-            spark.run(.sequence([
-                .group([path, .rotate(byAngle: CGFloat.random(in: -7...7), duration: life), .fadeOut(withDuration: life)]),
-                .removeFromParent()
-            ]))
-        }
-    }
-
-    private func confetti() {
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
-        for k in 0..<90 {
-            let piece = SKSpriteNode(imageNamed: "fx_chip")
-            piece.size = CGSize(width: 11, height: 7)
-            piece.color = HouseColour.confetti[k % HouseColour.confetti.count]
-            piece.colorBlendFactor = 1
-            piece.position = CGPoint(x: CGFloat.random(in: 0...size.width), y: size.height + CGFloat.random(in: 10...160))
-            effectLayer.addChild(piece)
-            let life = Double.random(in: 1.7...2.4)
-            let fall = SKAction.moveBy(x: CGFloat.random(in: -60...60), y: -size.height - 180, duration: life)
-            fall.timingMode = .easeIn
-            piece.run(.sequence([
-                .group([fall, .repeat(.sequence([.scaleY(to: -1, duration: 0.2), .scaleY(to: 1, duration: 0.2)]), count: 5)]),
-                .removeFromParent()
-            ]))
-        }
-    }
-
-    private func shake(_ strength: CGFloat) {
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
-        for layer in [boardLayer, houseLayer] {
-            layer.removeAction(forKey: "shake")
-            layer.position = .zero
-            let steps = (0..<6).map { step -> SKAction in
-                let left = strength * CGFloat(6 - step) / 6
-                return .move(to: CGPoint(x: CGFloat.random(in: -left...left), y: CGFloat.random(in: -left...left)), duration: 0.03)
-            }
-            layer.run(.sequence(steps + [.move(to: .zero, duration: 0.03)]), withKey: "shake")
         }
     }
 }
 
 enum RowhouseHaptic {
-    case tick, light, soft, medium, double
-}
-
-private extension SKAction {
-    /// easeOutBack: past the goal by about 8%, then back.
-    static func bouncyScale(to scale: CGFloat, duration: TimeInterval) -> SKAction {
-        let up = SKAction.scale(to: scale * 1.08, duration: duration * 0.62)
-        up.timingMode = .easeOut
-        let settle = SKAction.scale(to: scale, duration: duration * 0.38)
-        settle.timingMode = .easeInEaseOut
-        return .sequence([up, settle])
-    }
-
-    /// Damped sine, 16% at the start, 300 ms. The node's origin is on the ground, so the house squashes downwards.
-    static func squash() -> SKAction {
-        return .sequence([
-            .group([.scaleX(to: 1.13, duration: 0.07), .scaleY(to: 0.87, duration: 0.07)]),
-            .group([.scaleX(to: 0.95, duration: 0.09), .scaleY(to: 1.05, duration: 0.09)]),
-            .group([.scaleX(to: 1, duration: 0.14), .scaleY(to: 1, duration: 0.14)])
-        ])
-    }
+    /// pick up: light. place: medium. no_fit: soft. line_clear: two light. combo: medium.
+    /// street_party: rich pattern, 5 beats. night_falls: slow swell.
+    case tick, light, soft, medium, double, party, swell
 }
