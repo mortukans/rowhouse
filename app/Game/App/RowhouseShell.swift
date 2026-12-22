@@ -32,6 +32,7 @@ struct RowhouseShell: View {
     @ObservedObject private var save: SaveStore
     @ObservedObject private var store: Store
     @ObservedObject private var director: AdDirector
+    @ObservedObject private var consent: ConsentManager
 
     private let levelCount = RowhouseStreet.plotCount
 
@@ -40,6 +41,7 @@ struct RowhouseShell: View {
         _save = ObservedObject(wrappedValue: services.save)
         _store = ObservedObject(wrappedValue: services.store)
         _director = ObservedObject(wrappedValue: services.director)
+        _consent = ObservedObject(wrappedValue: services.consent)
     }
 
     var body: some View {
@@ -80,7 +82,39 @@ struct RowhouseShell: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             services.scenePhaseChanged(to: newPhase)
+            if newPhase == .active {
+                claimPassCoins()
+            }
         }
+        .onChange(of: store.isPass) { _, isPass in
+            if isPass { claimPassCoins() }
+        }
+        // App-open ads never come while a board (or the onboarding board) is on screen. Driven by the route,
+        // not by the play screen's onAppear/onDisappear: "Next" swaps two play screens in no promised order.
+        .onChange(of: isInGameRoute, initial: true) { _, inGame in
+            director.isInGame = inGame
+        }
+    }
+
+    /// Onboarding, "How to play", a board, or the short empty screen of "Start again".
+    private var isInGameRoute: Bool {
+        if showsHowToPlay { return true }
+        switch route {
+        case .onboarding, .restart, .play:
+            return true
+        case .splash, .tabs:
+            return false
+        }
+    }
+
+    /// The pass holder's daily coins (Economy pays once a day, so calling it often is safe).
+    private func claimPassCoins() {
+        _ = services.economy.claimPassGift(isPass: store.isPass)
+    }
+
+    /// A rewarded button is offered only when an ad can really come.
+    private var canWatchRewarded: Bool {
+        return director.isRewardedReady && services.config.values.ads.rewardedEnabled
     }
 
     private var isPreviewMode: Bool {
@@ -103,15 +137,15 @@ struct RowhouseShell: View {
         case .tabs:
             tabScreen
                 .onAppear {
-                    _ = services.economy.claimPassGift(isPass: store.isPass)
+                    claimPassCoins()
                 }
         case .restart(let session):
             // The old board saves its open game in onDisappear. A .task starts only after this update (and so
-            // after that onDisappear) has finished, so clearing here wins; the attempt was counted in restart().
+            // after that onDisappear) has finished, so clearing here wins; the board counted the attempt at its first move.
             Color.clear
                 .task {
                     await Task.yield()
-                    dropOpenGame()
+                    dropOpenGame(mode: session.mode.rawValue)
                     route = .play(session)
                 }
                 .id(ObjectIdentifier(session))
@@ -120,6 +154,10 @@ struct RowhouseShell: View {
                 session: session,
                 board: { playing, isPaused in
                     RowhouseBoardView(session: playing, isPaused: isPaused)
+                        .environment(\.rowhouseLeaveBoard, {
+                            RowhouseTrySkin.current = nil
+                            route = .tabs
+                        })
                 },
                 next: {
                     RowhouseTrySkin.current = nil
@@ -194,10 +232,8 @@ struct RowhouseShell: View {
     private func restart(_ old: PlaySession) {
         RowhouseTrySkin.current = nil
         var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
-        if old.mode == .journey {
-            progress.attempts[old.level] = (progress.attempts[old.level] ?? 0) + 1
-        }
-        progress.openGame = nil
+        // The board counts the attempt at the first move, so a restart after playing deals new pieces.
+        progress.clearOpenGame(mode: old.mode.rawValue)
         save.setValue(progress, key: RowhouseProgress.key)
         let fresh: PlaySession
         switch old.mode {
@@ -241,10 +277,10 @@ struct RowhouseShell: View {
         .preferredColorScheme(.dark)
     }
 
-    private func dropOpenGame() {
+    private func dropOpenGame(mode: String) {
         guard var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key),
-              progress.openGame != nil else { return }
-        progress.openGame = nil
+              progress.openGames[mode] != nil else { return }
+        progress.clearOpenGame(mode: mode)
         save.setValue(progress, key: RowhouseProgress.key)
     }
 
@@ -263,7 +299,7 @@ struct RowhouseShell: View {
 
     private var streetModel: StreetModel {
         let hour = Calendar.current.component(.hour, from: Date())
-        return StreetModel(
+        var model = StreetModel(
             coins: save.data.coins,
             currentLevel: min(levelCount + 1, save.data.highestLevelFinished + 1),
             stars: save.data.stars,
@@ -275,6 +311,9 @@ struct RowhouseShell: View {
             skin: activeSkin.rawValue,
             isNight: hour >= 19 || hour < 6
         )
+        // Set after init so the memberwise argument order does not matter. The gift sheet hides "Watch an ad".
+        model.adAvailable = canWatchRewarded
+        return model
     }
 
     private var streetScreen: some View {
@@ -393,14 +432,15 @@ struct RowhouseShell: View {
             largePackPrice: price(.coinsLarge),
             ownedSkins: Set(save.data.ownedSkins.compactMap { RHSkin(rawValue: $0) }),
             selectedSkin: activeSkin,
-            freeCoinsAvailable: director.isRewardedReady && services.config.values.ads.rewardedEnabled,
+            freeCoinsAvailable: canWatchRewarded,
             onCoins: {},
             onSeePass: { openPass(from: "shop") },
             onBuy: { kind in buy(kind) },
             onFreeCoins: { watchFreeCoins() },
             onUseSkin: { skin in useSkin(skin) },
             onBuySkin: { skin in buySkin(skin) },
-            onTrySkin: { skin in trySkin(skin) }
+            onTrySkin: { skin in trySkin(skin) },
+            adAvailable: canWatchRewarded
         )
         .onAppear {
             if store.products.isEmpty {
@@ -522,10 +562,41 @@ struct RowhouseShell: View {
                 onRestore: { restore() },
                 onTerms: { open(services.appConfig.termsURL) },
                 onPrivacy: { open(services.appConfig.privacyURL) },
-                onClose: { showsPass = false }
+                onClose: { showsPass = false },
+                trialDays: passTrialDays,
+                savePercent: passSavePercent,
+                pricesLoaded: store.products[.passYearly] != nil && store.products[.passMonthly] != nil
             )
             RowhouseToastLayer(text: note)
         }
+    }
+
+    /// The yearly plan's free trial in days, nil when this account may not have it (or there is none).
+    private var passTrialDays: Int? {
+        guard store.isTrialAvailable,
+              let offer = store.products[.passYearly]?.subscription?.introductoryOffer,
+              offer.paymentMode == .freeTrial else { return nil }
+        let value: Int = offer.period.value
+        let days: Int
+        switch offer.period.unit {
+        case .day: days = value
+        case .week: days = value * 7
+        case .month: days = value * 30
+        case .year: days = value * 365
+        @unknown default: return nil
+        }
+        return days > 0 ? days : nil
+    }
+
+    /// How much the yearly plan saves against 12 monthly payments, rounded; nil when a price is missing.
+    private var passSavePercent: Int? {
+        guard let yearly = store.products[.passYearly]?.price,
+              let monthly = store.products[.passMonthly]?.price else { return nil }
+        let yearlyValue: Double = NSDecimalNumber(decimal: yearly).doubleValue
+        let twelveMonths: Double = NSDecimalNumber(decimal: monthly).doubleValue * 12
+        guard twelveMonths > 0, yearlyValue > 0 else { return nil }
+        let percent: Int = Int(((1 - yearlyValue / twelveMonths) * 100).rounded())
+        return percent > 0 ? percent : nil
     }
 
     private func subscribe(_ plan: RHPassPlan) {
@@ -535,6 +606,7 @@ struct RowhouseShell: View {
             switch await store.buy(kind) {
             case .success:
                 showsPass = false
+                claimPassCoins()
                 show("Thank you! No more forced ads.")
             case .pending:
                 show("Your purchase is waiting for approval.")
@@ -549,7 +621,20 @@ struct RowhouseShell: View {
     private func restore() {
         Task {
             let found = await store.restore()
-            show(found ? "Your purchase is active again." : "No earlier purchase was found.")
+            guard found else {
+                show("No earlier purchase was found. Coins stay on the phone they were bought on.")
+                return
+            }
+            claimPassCoins()
+            let back: String
+            if store.isPass && store.hasRemoveAds {
+                back = "Your pass and Remove Ads are back."
+            } else if store.isPass {
+                back = "Your pass is back."
+            } else {
+                back = "Remove Ads is back."
+            }
+            show(back + " Coins stay on the phone they were bought on.")
         }
     }
 
@@ -570,11 +655,21 @@ struct RowhouseShell: View {
             },
             onHelp: linkAction(supportMailURL),
             onPrivacy: linkAction(services.appConfig.privacyURL),
-            onAdChoices: { Task { await services.consent.showPrivacyOptions() } },
+            // Only where Google says a privacy-options entry point is required (EU/UK and similar).
+            onAdChoices: adChoicesAction,
             onTerms: linkAction(services.appConfig.termsURL),
             onRestore: { restore() },
             onClose: { showsSettings = false }
         )
+    }
+
+    /// "Ad choices" only when ConsentManager.needsPrivacyRow; nil hides the button.
+    private var adChoicesAction: (() -> Void)? {
+        guard consent.needsPrivacyRow else { return nil }
+        let manager: ConsentManager = services.consent
+        return {
+            Task { await manager.showPrivacyOptions() }
+        }
     }
 
     /// nil (the button is hidden) when there is nothing to open.

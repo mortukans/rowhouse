@@ -7,6 +7,9 @@ import Foundation
 final class AdDirector: ObservableObject {
     @Published private(set) var isShowingAd = false
     @Published private(set) var isRewardedReady = false
+    /// The game sets this true while a level or run is being played and false on the result screen and menus.
+    /// The app-open ad never shows while it is true ("never during a game").
+    @Published var isInGame: Bool = false
 
     let ads: AdsManaging
     private let store: Store
@@ -14,8 +17,13 @@ final class AdDirector: ObservableObject {
     private let save: SaveStore
     private let analytics: AnalyticsLogging
 
-    private var history = AdHistory()
     private var backgroundedAt: Date?
+
+    /// Kept in the save file, so the pacing survives a relaunch. Writes only when a value really changes.
+    private var history: AdHistory {
+        get { return save.data.adHistory }
+        set { save.update { $0.adHistory = newValue } }
+    }
 
     init(ads: AdsManaging, store: Store, config: RemoteConfig, save: SaveStore, analytics: AnalyticsLogging) {
         self.ads = ads
@@ -92,6 +100,7 @@ final class AdDirector: ObservableObject {
     /// Give the reward only for `.earned`. Start it only from a button that names the reward.
     func watchRewarded(_ placement: RewardedPlacement) async -> RewardedOutcome {
         guard AdPacer.rewarded(rules: config.values.ads).shouldShow else { return .notAvailable }
+        await waitForRewardedAd(seconds: 3)
         let outcome = await ads.showRewarded()
         switch outcome {
         case .earned, .closedEarly:
@@ -102,6 +111,17 @@ final class AdDirector: ObservableObject {
             analytics.log(.adNotReady(kind: FullScreenAdKind.rewarded.rawValue))
         }
         return outcome
+    }
+
+    /// Right after the consent flow the SDK is still starting and loading, so give the ad a moment to arrive.
+    /// Sleeps in 100 ms steps; the main actor stays free in between.
+    private func waitForRewardedAd(seconds: Double) async {
+        var waited: Double = 0
+        while !ads.isReady(.rewarded), waited < seconds, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 0.1
+        }
+        updateReadiness()
     }
 
     func canOfferEndlessContinue(usedThisRun: Int) -> Bool {
@@ -118,7 +138,7 @@ final class AdDirector: ObservableObject {
     func appDidBecomeActive() async {
         guard let leftAt = backgroundedAt else { return }
         backgroundedAt = nil
-        guard !ads.isShowingFullScreenAd else { return }
+        guard !isInGame, !ads.isShowingFullScreenAd else { return }
         let now = Date()
         let context = makeContext(currentLevel: nil)
         history.clampFutureTimes(now: context.now)
@@ -129,7 +149,7 @@ final class AdDirector: ObservableObject {
             history: history,
             rules: config.values.ads
         )
-        guard decision.shouldShow else { return }
+        guard decision.shouldShow, !isInGame else { return }
         let shown = await ads.showAppOpen()
         if shown {
             history.recordAppOpen(at: Date().timeIntervalSince1970)

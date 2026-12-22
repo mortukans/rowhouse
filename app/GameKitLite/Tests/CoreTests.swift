@@ -90,6 +90,41 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(economy.recordDailyWin(now: muchLater), 1)
     }
 
+    func testGiftsPayOnlyOnALaterDay() {
+        let save = SaveStore(folder: makeFolder())
+        let economy = makeEconomy(save)
+        let calendar = DayClock.calendar
+        let today = Date()
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        XCTAssertGreaterThan(economy.claimDailyGift(now: tomorrow), 0)
+        // Clock set back: neither today nor yesterday pays again.
+        XCTAssertFalse(economy.isDailyGiftReady(now: today))
+        XCTAssertEqual(economy.claimDailyGift(now: today), 0)
+        XCTAssertEqual(economy.claimDailyGift(now: yesterday), 0)
+        XCTAssertGreaterThan(economy.claimPassGift(isPass: true, now: tomorrow), 0)
+        XCTAssertEqual(economy.claimPassGift(isPass: true, now: today), 0)
+        for _ in 0..<3 {
+            XCTAssertEqual(economy.useHint(level: 1, isPass: true, now: tomorrow), .passFree)
+        }
+        XCTAssertEqual(economy.freeHintsLeft(isPass: true, now: today), 0)
+        XCTAssertNotEqual(economy.useHint(level: 1, isPass: true, now: today), .passFree)
+    }
+
+    func testAdHistorySurvivesARestartAndOldSavesHaveNone() throws {
+        let old = try JSONDecoder().decode(SaveData.self, from: Data("{\"coins\": 5}".utf8))
+        XCTAssertEqual(old.adHistory, AdHistory())
+        let folder = makeFolder()
+        let first = SaveStore(folder: folder)
+        first.update { data in
+            data.adHistory.recordInterstitial(at: 1_000)
+        }
+        XCTAssertTrue(first.flush())
+        let second = SaveStore(folder: folder)
+        XCTAssertEqual(second.data.adHistory.lastInterstitialAt, 1_000)
+        XCTAssertFalse(second.data.adHistory.playedSinceLastFullScreenAd)
+    }
+
     func testDayNumbers() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Riga"))

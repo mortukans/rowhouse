@@ -28,6 +28,8 @@ struct RHShopScreen: View {
     let onBuySkin: (RHSkin) -> Void
     /// "Try once": watch an ad, then one Classic game with this light.
     let onTrySkin: (RHSkin) -> Void
+    /// False when no rewarded video is loaded: "Free coins" and "Try once" give way to "No video right now".
+    let adAvailable: Bool
 
     init(
         tab: Binding<RHTab>,
@@ -48,7 +50,8 @@ struct RHShopScreen: View {
         onFreeCoins: @escaping () -> Void,
         onUseSkin: @escaping (RHSkin) -> Void,
         onBuySkin: @escaping (RHSkin) -> Void,
-        onTrySkin: @escaping (RHSkin) -> Void
+        onTrySkin: @escaping (RHSkin) -> Void,
+        adAvailable: Bool = true
     ) {
         self._tab = tab
         self.tabDots = tabDots
@@ -69,6 +72,7 @@ struct RHShopScreen: View {
         self.onUseSkin = onUseSkin
         self.onBuySkin = onBuySkin
         self.onTrySkin = onTrySkin
+        self.adAvailable = adAvailable
     }
 
     private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
@@ -102,8 +106,14 @@ struct RHShopScreen: View {
                         }
                         .padding(.top, 10)
 
-                        freeCoinsRow
-                            .padding(.top, 6)
+                        if adAvailable {
+                            freeCoinsRow
+                                .padding(.top, 6)
+                        } else {
+                            PlayNoVideoLine()
+                                .rhCard(radius: 22)
+                                .padding(.top, 6)
+                        }
 
                         MetaSectionTitle(title: "Window lights", subtitle: "Change the glow of every window") // shop.lights, shop.lightsSub
                             .padding(.top, 10)
@@ -116,7 +126,8 @@ struct RHShopScreen: View {
                                     onUse: { onUseSkin(skin) },
                                     onBuy: { onBuySkin(skin) },
                                     onPass: onSeePass,
-                                    onTry: { onTrySkin(skin) }
+                                    onTry: { onTrySkin(skin) },
+                                    adAvailable: adAvailable
                                 )
                             }
                         }
@@ -311,6 +322,8 @@ struct SkinTile: View {
     let onBuy: () -> Void
     let onPass: () -> Void
     let onTry: () -> Void
+    /// False: no "Try once" link (no video to watch).
+    var adAvailable: Bool = true
 
     var body: some View {
         VStack(spacing: 4) {
@@ -337,7 +350,7 @@ struct SkinTile: View {
 
             actionButton
 
-            if !owned {
+            if !owned && adAvailable {
                 Button(action: onTry) {
                     Text("Try once") // shop.try
                         .font(RH.font(14, .bold))
@@ -372,6 +385,7 @@ struct SkinTile: View {
 #if DEBUG
 private struct ShopPreviewHost: View {
     @State var tab: RHTab = .shop
+    var adAvailable: Bool = true
 
     var body: some View {
         RHShopScreen(
@@ -391,12 +405,17 @@ private struct ShopPreviewHost: View {
             onFreeCoins: {},
             onUseSkin: { _ in },
             onBuySkin: { _ in },
-            onTrySkin: { _ in }
+            onTrySkin: { _ in },
+            adAvailable: adAvailable
         )
     }
 }
 
 #Preview("Shop") {
     ShopPreviewHost()
+}
+
+#Preview("Shop, no video") {
+    ShopPreviewHost(adAvailable: false)
 }
 #endif

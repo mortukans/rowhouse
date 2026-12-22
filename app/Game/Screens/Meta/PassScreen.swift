@@ -3,7 +3,11 @@ import SwiftUI
 /// 28_pass_year and 29_pass_month. The ✕ is visible from the first frame. The mayor under a string of
 /// lamps, "No-Ads Pass", "Quiet evenings in town", four benefits, two plans, the main button, fine print
 /// built from the price inputs, Restore · Terms · Privacy.
-/// "7 days free" appears only when trialEligible is true (Store.isTrialAvailable).
+/// Trial wording ("7 days free", "Start 7 days free") appears only when trialEligible is true
+/// (Store.isTrialAvailable) and trialDays is not nil; the number comes from trialDays.
+/// "Save N%" comes from savePercent (nil: no badge). pricesLoaded false: the main button is off and
+/// "Prices could not load. Try again later." stands in for the fine print.
+/// Fits an iPhone SE (375x667) without scrolling: a compact layout is used when the regular one is too tall.
 struct PassScreen: View {
     /// Product.displayPrice of the yearly plan, for example "€19.99".
     let yearlyPrice: String
@@ -20,6 +24,12 @@ struct PassScreen: View {
     let onTerms: () -> Void
     let onPrivacy: () -> Void
     let onClose: () -> Void
+    /// Free-trial length from the StoreKit intro offer; nil means no trial wording at all.
+    let trialDays: Int?
+    /// Yearly saving against 12 monthly payments; nil means no badge.
+    let savePercent: Int?
+    /// False while StoreKit products are missing: no subscribing, one short line instead of the fine print.
+    let pricesLoaded: Bool
 
     init(
         yearlyPrice: String,
@@ -33,7 +43,10 @@ struct PassScreen: View {
         onRestore: @escaping () -> Void,
         onTerms: @escaping () -> Void,
         onPrivacy: @escaping () -> Void,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void,
+        trialDays: Int? = 7,
+        savePercent: Int? = 58,
+        pricesLoaded: Bool = true
     ) {
         self.yearlyPrice = yearlyPrice
         self.monthlyPrice = monthlyPrice
@@ -47,6 +60,9 @@ struct PassScreen: View {
         self.onTerms = onTerms
         self.onPrivacy = onPrivacy
         self.onClose = onClose
+        self.trialDays = trialDays
+        self.savePercent = savePercent
+        self.pricesLoaded = pricesLoaded
     }
 
     // MARK: Words (strings.en.json "pass", prices filled in from the inputs)
@@ -54,25 +70,44 @@ struct PassScreen: View {
     private var yearlyLine: String { return "\(yearlyPrice) a year" } // pass.yearP
     private var monthlyLine: String { return "\(monthlyPrice) a month" } // pass.monthP
 
+    /// The trial length when a trial is shown, otherwise nil.
+    private var shownTrialDays: Int? {
+        guard trialEligible, let days = trialDays, days > 0 else { return nil }
+        return days
+    }
+
+    private func daysText(_ days: Int) -> String {
+        return days == 1 ? "1 day" : "\(days) days"
+    }
+
+    private var saveBadge: String? {
+        guard let percent = savePercent, percent > 0 else { return nil }
+        return "Save \(percent)%" // pass.save
+    }
+
     private var yearlySub: String {
-        if trialEligible {
-            return "7 days free. \(yearlyPerMonth) a month over a year" // pass.yearS
+        if let days = shownTrialDays {
+            return "\(daysText(days)) free. \(yearlyPerMonth) a month over a year" // pass.yearS
         }
         return "\(yearlyPerMonth) a month over a year" // pass.yearS without the trial
     }
 
     private var ctaTitle: String {
         if passActive { return "Your pass is active" } // pass.active
-        if plan == .yearly && trialEligible { return "Start 7 days free" } // pass.cta
+        if plan == .yearly, let days = shownTrialDays { return "Start \(daysText(days)) free" } // pass.cta
         return "Subscribe" // pass.ctaM
     }
 
     private var finePrint: String {
+        if !pricesLoaded {
+            // Not in strings.en.json: wording given by the product owner for missing StoreKit products.
+            return "Prices could not load. Try again later."
+        }
         switch plan {
         case .yearly:
-            if trialEligible {
+            if let days = shownTrialDays {
                 // pass.termsY
-                return "Free for 7 days, then \(yearlyPrice) a year. Renews by itself until you cancel. Cancel any time in your App Store settings, at least a day before the trial ends to pay nothing."
+                return "Free for \(daysText(days)), then \(yearlyPrice) a year. Renews by itself until you cancel. Cancel any time in your App Store settings, at least a day before the trial ends to pay nothing."
             }
             // pass.termsM wording for the yearly plan without a trial
             return "\(yearlyPrice) a year. Renews by itself until you cancel. Cancel any time in your App Store settings."
@@ -82,135 +117,153 @@ struct PassScreen: View {
         }
     }
 
+    private var subscribeDisabled: Bool { return passActive || isBusy || !pricesLoaded }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             MetaBackdrop(image: "bg_home_5_night", dim: 0.45)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    lanternScene
-                        .padding(.top, 8)
-
-                    MetaSign("No-Ads Pass", large: true) // pass.title
-                        .padding(.top, -14)
-                    Text("Quiet evenings in town") // pass.sub
-                        .font(RH.font(19, .bold))
-                        .foregroundColor(.white)
-                        .padding(.top, 10)
-
-                    benefits
-                        .padding(.top, 14)
-
-                    HStack(alignment: .top, spacing: 12) {
-                        PassPlanCard(
-                            title: "Yearly", // pass.year
-                            price: yearlyLine,
-                            detail: yearlySub,
-                            badge: "Save 58%", // pass.save
-                            selected: plan == .yearly
-                        ) {
-                            plan = .yearly
-                        }
-                        PassPlanCard(
-                            title: "Monthly", // pass.month
-                            price: monthlyLine,
-                            detail: "No free trial", // pass.monthS
-                            badge: nil,
-                            selected: plan == .monthly
-                        ) {
-                            plan = .monthly
-                        }
-                    }
-                    .padding(.top, 24)
-
-                    GlossyButton(ctaTitle, color: passActive ? .cream : .primary, height: .tall, icon: nil, subtitle: nil, badge: nil) {
-                        onSubscribe(plan)
-                    }
-                    .disabled(passActive || isBusy)
-                    .opacity(isBusy ? 0.7 : 1.0)
-                    .padding(.top, 18)
-
-                    Text(finePrint)
-                        .font(RH.font(13, .semibold))
-                        .foregroundColor(RH.hex("#F1E6FF"))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                        .padding(.horizontal, 2)
-
-                    HStack(spacing: 6) {
-                        linkButton("Restore", action: onRestore) // pass.restore
-                        linkButton("Terms", action: onTerms) // pass.terms
-                        linkButton("Privacy", action: onPrivacy) // pass.privacy
-                    }
-                    .padding(.top, 4)
+            // Regular layout when it fits; compact (smaller mayor scene, tighter spacing) on short
+            // screens such as the iPhone SE; scrolling only as a last resort (Display Zoom etc.).
+            ViewThatFits(in: .vertical) {
+                content(compact: false)
+                content(compact: true)
+                ScrollView(.vertical, showsIndicators: false) {
+                    content(compact: true)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
 
-            // Drawn last and outside the scroll view: visible from the first frame, always tappable.
+            // Drawn last: visible from the first frame, always tappable.
             RHCloseButton(action: onClose)
                 .padding(.top, 8)
                 .padding(.trailing, 14)
         }
     }
 
-    private var lanternScene: some View {
-        ZStack(alignment: .bottom) {
+    private func content(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            lanternScene(compact: compact)
+                .padding(.top, compact ? 2 : 8)
+
+            MetaSign("No-Ads Pass", large: true) // pass.title
+                .padding(.top, compact ? -10 : -14)
+            Text("Quiet evenings in town") // pass.sub
+                .font(RH.font(compact ? 17 : 19, .bold))
+                .foregroundColor(.white)
+                .padding(.top, compact ? 4 : 10)
+
+            benefits(compact: compact)
+                .padding(.top, compact ? 8 : 14)
+
+            HStack(alignment: .top, spacing: 12) {
+                PassPlanCard(
+                    title: "Yearly", // pass.year
+                    price: yearlyLine,
+                    detail: yearlySub,
+                    badge: saveBadge,
+                    selected: plan == .yearly,
+                    compact: compact
+                ) {
+                    plan = .yearly
+                }
+                PassPlanCard(
+                    title: "Monthly", // pass.month
+                    price: monthlyLine,
+                    detail: "No free trial", // pass.monthS
+                    badge: nil,
+                    selected: plan == .monthly,
+                    compact: compact
+                ) {
+                    plan = .monthly
+                }
+            }
+            .padding(.top, compact ? 18 : 24)
+
+            GlossyButton(ctaTitle, color: passActive ? .cream : .primary, height: .tall, icon: nil, subtitle: nil, badge: nil) {
+                onSubscribe(plan)
+            }
+            .disabled(subscribeDisabled)
+            .opacity((isBusy || !pricesLoaded) && !passActive ? 0.7 : 1.0)
+            .padding(.top, compact ? 12 : 18)
+
+            Text(finePrint)
+                .font(RH.font(compact ? 12 : 13, .semibold))
+                .foregroundColor(RH.hex("#F1E6FF"))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, compact ? 6 : 10)
+                .padding(.horizontal, 2)
+
+            HStack(spacing: 6) {
+                linkButton("Restore", action: onRestore) // pass.restore
+                linkButton("Terms", action: onTerms) // pass.terms
+                linkButton("Privacy", action: onPrivacy) // pass.privacy
+            }
+            .padding(.top, compact ? 0 : 4)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, compact ? 4 : 16)
+    }
+
+    private func lanternScene(compact: Bool) -> some View {
+        let sceneHeight: CGFloat = compact ? 84 : 170
+        let mayorHeight: CGFloat = compact ? 76 : 150
+        let lanternWidth: CGFloat = compact ? 20 : 26
+        return ZStack(alignment: .bottom) {
             PassBulbString()
-                .frame(height: 70)
+                .frame(height: compact ? 44 : 70)
                 .frame(maxHeight: .infinity, alignment: .top)
             HStack(alignment: .center) {
                 Image("lantern")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 26)
+                    .frame(width: lanternWidth)
                     .padding(.leading, 28)
                 Spacer()
                 Image("lantern")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 26)
+                    .frame(width: lanternWidth)
                     .padding(.trailing, 28)
             }
             .frame(maxHeight: .infinity, alignment: .center)
             Image("mittens_happy")
                 .resizable()
                 .scaledToFit()
-                .frame(height: 150)
+                .frame(height: mayorHeight)
                 .shadow(color: Color.black.opacity(0.4), radius: 8, x: 0, y: 8)
         }
-        .frame(height: 170)
+        .frame(height: sceneHeight)
         .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 
-    private var benefits: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            benefitRow(icon: "noads", text: "No banners and no ads between levels") // pass.b1
-            benefitRow(icon: "bulb", text: "3 free hints every day") // pass.b2
-            benefitRow(icon: "coin", text: "100 coins as a gift every day") // pass.b3
-            benefitRow(icon: "h7M1", text: "Exclusive pass skins") // pass.b4
+    private func benefits(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 2 : 6) {
+            benefitRow(icon: "noads", text: "No banners and no ads between levels", compact: compact) // pass.b1
+            benefitRow(icon: "bulb", text: "3 free hints every day", compact: compact) // pass.b2
+            benefitRow(icon: "coin", text: "100 coins as a gift every day", compact: compact) // pass.b3
+            benefitRow(icon: "h7M1", text: "Exclusive pass skins", compact: compact) // pass.b4
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, compact ? 8 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .rhCard(radius: 26)
     }
 
-    private func benefitRow(icon: String, text: String) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+    private func benefitRow(icon: String, text: String, compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: compact ? 10 : 12) {
             Image(icon)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 32, height: 32)
+                .frame(width: compact ? 24 : 32, height: compact ? 24 : 32)
             Text(text)
-                .font(RH.font(16, .bold))
+                .font(RH.font(compact ? 15 : 16, .bold))
                 .foregroundColor(RH.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: 34)
+        .frame(minHeight: compact ? 26 : 34)
     }
 
     private func linkButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -233,29 +286,41 @@ struct PassPlanCard: View {
     let detail: String
     let badge: String?
     let selected: Bool
+    /// Tighter card for short screens (iPhone SE).
+    var compact: Bool = false
     let action: () -> Void
+
+    init(title: String, price: String, detail: String, badge: String?, selected: Bool, compact: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.price = price
+        self.detail = detail
+        self.badge = badge
+        self.selected = selected
+        self.compact = compact
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            VStack(spacing: compact ? 1 : 3) {
                 Text(title)
-                    .font(RH.font(18, .heavy))
+                    .font(RH.font(compact ? 16 : 18, .heavy))
                     .foregroundColor(RH.ink)
                 Text(price)
-                    .font(RH.font(21, .heavy))
+                    .font(RH.font(compact ? 19 : 21, .heavy))
                     .foregroundColor(RH.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(detail)
-                    .font(RH.font(14, .bold))
+                    .font(RH.font(compact ? 13 : 14, .bold))
                     .foregroundColor(RH.inkSoft)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 8)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, minHeight: 104)
+            .padding(.top, compact ? 14 : 18)
+            .padding(.bottom, compact ? 8 : 12)
+            .frame(maxWidth: .infinity, minHeight: compact ? 88 : 104)
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -332,6 +397,7 @@ struct PassBulbString: View {
 private struct PassPreviewHost: View {
     @State var plan: RHPassPlan
     let trial: Bool
+    var pricesLoaded: Bool = true
 
     var body: some View {
         PassScreen(
@@ -344,7 +410,10 @@ private struct PassPreviewHost: View {
             onRestore: {},
             onTerms: {},
             onPrivacy: {},
-            onClose: {}
+            onClose: {},
+            trialDays: trial ? 7 : nil,
+            savePercent: 58,
+            pricesLoaded: pricesLoaded
         )
     }
 }
@@ -359,5 +428,9 @@ private struct PassPreviewHost: View {
 
 #Preview("Pass no trial") {
     PassPreviewHost(plan: .yearly, trial: false)
+}
+
+#Preview("Pass, prices not loaded") {
+    PassPreviewHost(plan: .yearly, trial: true, pricesLoaded: false)
 }
 #endif

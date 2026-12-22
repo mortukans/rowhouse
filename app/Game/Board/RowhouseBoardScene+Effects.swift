@@ -305,8 +305,9 @@ extension RowhouseBoardScene {
 
     /// The SwiftUI layer draws the flight (620 ms on an arc), because the counters live outside the scene.
     func fly(_ picture: String, goal: String, at point: CGPoint, after delay: TimeInterval) {
+        let era: Int = flyEra
         run(.wait(forDuration: delay)) { [weak self] in
-            guard let self = self, self.view != nil else { return }
+            guard let self = self, self.view != nil, self.flyEra == era else { return }
             self.onFly?(picture, goal, self.convertPoint(toView: point))
         }
     }

@@ -12,12 +12,16 @@ struct RowhouseBoardView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Set by the shell: closes the play screen ("Back to street"). Used when the level cannot be loaded.
+    @Environment(\.rowhouseLeaveBoard) private var leaveBoard
     @ObservedObject private var session: PlaySession
     @StateObject private var model: RowhouseBoardModel
     private let isPaused: Bool
 
     @State private var spriteFrame: CGRect = .zero
     @State private var targets: [String: CGRect] = [:]
+    /// Height of the whole board view, to give the helper bar more room above the banner on tall phones.
+    @State private var viewHeight: CGFloat = 0
 
     init(session: PlaySession, isPaused: Bool) {
         _session = ObservedObject(wrappedValue: session)
@@ -35,13 +39,19 @@ struct RowhouseBoardView: View {
                 isCraneOn: model.isCraneOn, refresh: model.helperTick, action: use)
                 .padding(.horizontal, 12)
                 .frame(height: 44)
-                .padding(.bottom, 12) // at least 12 points to the banner
+                // The banner sits right under this view: 20 points to it where there is room, never under 12.
+                .padding(.bottom, viewHeight >= 640 ? 20 : 12)
+        }
+        .onGeometryChange(for: CGFloat.self) { (proxy: GeometryProxy) -> CGFloat in
+            proxy.size.height
+        } action: { (height: CGFloat) in
+            viewHeight = height
         }
         .coordinateSpace(.named(BoardSpace.name))
         .overlay { BoardFlightLayer(model: model, spriteOrigin: spriteFrame.origin, targets: targets) }
         .background(background)
         .task { await model.load(services: services) }
-        .onChange(of: session.revives) { _, _ in model.scene?.revive() }
+        .onChange(of: session.revives) { _, count in model.sessionRevived(count) }
         .onAppear { model.attachBridge() }
         .onDisappear {
             model.saveOpenGame()
@@ -89,9 +99,32 @@ struct RowhouseBoardView: View {
                     }
                 }
                 .overlay { BoardAccessTray(model: model) }
+        } else if model.loadFailed {
+            loadError
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// The level file could not be read. Never a spinner that turns forever.
+    private var loadError: some View {
+        VStack(spacing: 16) {
+            Text("This street could not be opened.")
+                .font(RH.font(21 * BoardType.scale(typeSize), .heavy))
+                .foregroundStyle(Color.white)
+                .multilineTextAlignment(.center)
+            if let leave = leaveBoard {
+                GlossyButton("Back to street", color: .cream, height: .short, action: leave)
+                    .frame(maxWidth: 260)
+            } else {
+                Text("Use the pause button to go back to the street.")
+                    .font(RH.font(16 * BoardType.scale(typeSize), .bold))
+                    .foregroundStyle(RH.cream)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var background: some View {
@@ -172,13 +205,23 @@ struct RowhouseBoardView: View {
         switch id {
         case "undo":
             if scene.undo() {
+                model.clearFlights()
                 economy.useBooster("undo", level: level)
             } else {
                 model.showToast("Nothing to undo yet") // boost.nothing
             }
         case "hint":
-            scene.showHint()
-            _ = economy.useHint(level: level, isPass: store.isPass)
+            // Charged only once a hint is really on the board.
+            let economy: Economy = self.economy
+            let store: Store = self.store
+            let model: RowhouseBoardModel = self.model
+            scene.showHint { (isShown: Bool) in
+                if isShown {
+                    _ = economy.useHint(level: level, isPass: store.isPass)
+                } else {
+                    model.showToast("No hint right now")
+                }
+            }
         case "crane":
             model.onCraneSpent = { [weak economy] in _ = economy?.useBooster("crane", level: level) }
             model.toggleCrane()
@@ -190,4 +233,16 @@ struct RowhouseBoardView: View {
 
 enum BoardSpace {
     static let name = "rowhouse.play"
+}
+
+private struct RowhouseLeaveBoardKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// The shell sets this on the play screen, e.g. `.environment(\.rowhouseLeaveBoard, { goHome() })`.
+    var rowhouseLeaveBoard: (() -> Void)? {
+        get { return self[RowhouseLeaveBoardKey.self] }
+        set { self[RowhouseLeaveBoardKey.self] = newValue }
+    }
 }

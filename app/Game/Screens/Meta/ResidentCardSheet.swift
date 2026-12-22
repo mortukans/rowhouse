@@ -18,7 +18,7 @@ struct ResidentCardSheet: View {
                 .padding(.top, 4)
 
             Text(resident.line) // people.<id>[1]
-                .font(RH.font(19, .bold))
+                .font(RH.sheetFont(19, .bold))
                 .foregroundColor(RH.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

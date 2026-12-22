@@ -10,6 +10,7 @@ struct RHSplashScreen: View {
     @State private var waving: Bool = false
     @State private var appeared: Bool = false
     @State private var finished: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     /// House colours 1...7 then 1 again, like the splash picture.
     private let houseColors: [Int] = [1, 2, 3, 4, 5, 6, 7, 1]
@@ -33,7 +34,7 @@ struct RHSplashScreen: View {
                     .scaledToFit()
                     .frame(maxWidth: 370)
                     .padding(.horizontal, 10)
-                    .scaleEffect(appeared ? 1.0 : 0.92)
+                    .scaleEffect((appeared || reduceMotion) ? 1.0 : 0.92)
                     .opacity(appeared ? 1.0 : 0.0)
                     .accessibilityLabel("Rowhouse") // app.name
 
@@ -46,7 +47,7 @@ struct RHSplashScreen: View {
                     .resizable()
                     .scaledToFit()
                     .frame(height: 240)
-                    .rotationEffect(.degrees(waving ? 2.5 : -2.5), anchor: .bottom)
+                    .rotationEffect(.degrees(reduceMotion ? 0 : (waving ? 2.5 : -2.5)), anchor: .bottom)
                     .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 8)
 
                 Spacer(minLength: 16)
@@ -58,7 +59,7 @@ struct RHSplashScreen: View {
                             .resizable()
                             .scaledToFit()
                             .shadow(color: lit ? RH.bulbOn.opacity(0.7) : Color.clear, radius: lit ? 8 : 0)
-                            .scaleEffect(lit ? 1.0 : 0.96, anchor: .bottom)
+                            .scaleEffect((lit || reduceMotion) ? 1.0 : 0.96, anchor: .bottom)
                     }
                 }
                 .frame(maxWidth: 345)
@@ -82,8 +83,11 @@ struct RHSplashScreen: View {
         withAnimation(.easeOut(duration: 0.3)) {
             appeared = true
         }
-        withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) {
-            waving = true
+        // Reduce Motion: no wave loop; the mayor stands still (rotation stays at the resting angle).
+        if !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) {
+                waving = true
+            }
         }
         for step in 1...houseColors.count {
             try? await Task.sleep(nanoseconds: stepNanos)

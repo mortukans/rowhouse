@@ -89,6 +89,9 @@ final class RowhouseBoardScene: SKScene {
         var age: TimeInterval = 0
         /// True once the finger has moved 6 points or rested 180 ms. A short tap never places a piece.
         var isDragging = false
+        /// True once the finger has travelled half a cell. Before that the piece never snaps, so press, hold
+        /// and release in the tray places nothing (R03-10-018).
+        var hasTravelled = false
         var target: CGPoint
         var place: (row: Int, column: Int)?
         var lineCount = 0
@@ -98,6 +101,8 @@ final class RowhouseBoardScene: SKScene {
     /// The tray slot whose piece is in the player's hand, if any.
     var draggedSlot: Int? { return drag?.slot }
     private var lastTime: TimeInterval = 0
+    /// Goes up on undo, so icons whose flight was scheduled before it are not sent to the counters.
+    var flyEra = 0
 
     init(level: RowhouseLevel, state: RowhouseState) {
         self.level = level
@@ -205,6 +210,7 @@ final class RowhouseBoardScene: SKScene {
 
     /// Puts the whole state on the screen at once. Used at the start, after undo, crane, new set and revive.
     func rebuild(animated: Bool) {
+        cancelDrag()
         houseLayer.removeAllChildren()
         ghost = nil
         lineGlow = nil
@@ -333,15 +339,23 @@ final class RowhouseBoardScene: SKScene {
         let height: CGFloat = CGFloat(active.shape.height) * cell
         let width: CGFloat = CGFloat(active.shape.width) * cell
         let x: CGFloat = active.start.x + (point.x - active.start.x) * BoardTokens.gain
-        let y: CGFloat = active.start.y + (point.y - active.start.y) * BoardTokens.gain
+        // The finger may leave the view (top bar, helper bar): the piece stays inside it.
+        let finger: CGPoint = CGPoint(x: point.x, y: min(size.height, max(0, point.y)))
+        let y: CGFloat = active.start.y + (finger.y - active.start.y) * BoardTokens.gain
+        let shown: CGFloat = height * BoardTokens.dragScale
+        let lowest: CGFloat = shown / 2
+        let highest: CGFloat = max(lowest, size.height - shown / 2)
         active.target = CGPoint(
             x: min(size.width + cell * 0.4 - width / 2, max(width / 2 - cell * 0.4, x)),
-            y: y + lift + height / 2
+            y: min(highest, max(lowest, y + lift + height / 2))
         )
 
-        if hypot(point.x - active.start.x, point.y - active.start.y) >= 6
-            || ProcessInfo.processInfo.systemUptime - active.startedAt > 0.18 {
+        let travel: CGFloat = hypot(point.x - active.start.x, point.y - active.start.y)
+        if travel >= 6 || ProcessInfo.processInfo.systemUptime - active.startedAt > 0.18 {
             active.isDragging = true
+        }
+        if travel >= cell * 0.5 {
+            active.hasTravelled = true
         }
 
         // Row and column of the top left corner, with fractions. canPlace runs for at most four cells.
@@ -349,7 +363,7 @@ final class RowhouseBoardScene: SKScene {
         let row: CGFloat = (boardOrigin.y + cell * 8 - active.target.y - height / 2) / cell
         var best: (row: Int, column: Int)?
         var distance: CGFloat = BoardTokens.magnet
-        if active.isDragging {
+        if active.isDragging && active.hasTravelled {
             let firstRow = Int(floor(row))
             let firstColumn = Int(floor(column))
             for r in firstRow...(firstRow + 1) {
@@ -431,7 +445,7 @@ final class RowhouseBoardScene: SKScene {
     }
 
     /// The piece flies back to its place in the tray in 240 ms, with a little overshoot.
-    private func cancelDrag() {
+    func cancelDrag() {
         guard let active = drag else { return }
         drag = nil
         showGhost()
@@ -446,8 +460,11 @@ final class RowhouseBoardScene: SKScene {
             moving.setScale(max(0.01, BoardEase.lerp(fromScale, active.startScale, k)))
             moving.zRotation = BoardEase.lerp(fromAngle, 0, k)
         }
+        let slot: Int = active.slot
         node.run(.sequence([back, .run { [weak self] in
-            self?.trayLayer.childNode(withName: "slot\(active.slot)")?.isHidden = false
+            // The same slot may already be in the hand again: then it stays hidden.
+            guard let self = self, self.draggedSlot != slot else { return }
+            self.trayLayer.childNode(withName: "slot\(slot)")?.isHidden = false
         }, .removeFromParent()]))
     }
 
@@ -608,6 +625,8 @@ final class RowhouseBoardScene: SKScene {
     @discardableResult
     func undo() -> Bool {
         guard let old = previous, state.over == 0 else { return false }
+        cancelDrag()
+        flyEra += 1
         previous = nil
         state = old
         rebuild(animated: false)
@@ -617,6 +636,7 @@ final class RowhouseBoardScene: SKScene {
     @discardableResult
     func newSet() -> Bool {
         guard state.over == 0 else { return false }
+        cancelDrag()
         previous = nil
         state = RowhouseEngine.van(state).state
         showTray(animated: true)
@@ -627,6 +647,7 @@ final class RowhouseBoardScene: SKScene {
     }
 
     private func useCrane(at index: Int) {
+        cancelDrag()
         previous = nil
         let result = RowhouseEngine.crane(state, cell: index)
         liftAway(result.events.cleared)
@@ -643,6 +664,7 @@ final class RowhouseBoardScene: SKScene {
     }
 
     func revive() {
+        cancelDrag()
         previous = nil
         let result = RowhouseEngine.revive(state)
         let gone: [Int] = result.events.cleared

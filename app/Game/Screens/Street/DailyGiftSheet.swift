@@ -7,9 +7,12 @@ struct DailyGiftSheet: View {
     let onWatchAd: () -> Void
     let onTake: () -> Void
     let onClose: () -> Void
+    /// False when no rewarded video is loaded: the ad button gives way to "No video right now".
+    let adAvailable: Bool
 
-    init(amount: Int, onWatchAd: @escaping () -> Void, onTake: @escaping () -> Void, onClose: @escaping () -> Void) {
+    init(amount: Int, onWatchAd: @escaping () -> Void, onTake: @escaping () -> Void, onClose: @escaping () -> Void, adAvailable: Bool = true) {
         self.amount = amount
+        self.adAvailable = adAvailable
         self.onWatchAd = onWatchAd
         self.onTake = onTake
         self.onClose = onClose
@@ -27,21 +30,25 @@ struct DailyGiftSheet: View {
                     .accessibilityHidden(true)
                 // gift.text
                 Text("The baker left something on your step.")
-                    .font(RH.font(17, .semibold))
+                    .font(RH.sheetFont(17, .semibold))
                     .foregroundStyle(RH.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 20)
                     .padding(.bottom, 20)
                 VStack(spacing: 12) {
-                    // gift.double
-                    GlossyButton("Watch an ad for \(amount * 2)",
-                                 color: .green,
-                                 height: .short,
-                                 icon: "ic_ad",
-                                 subtitle: nil,
-                                 badge: nil,
-                                 action: onWatchAd)
+                    if adAvailable {
+                        // gift.double
+                        GlossyButton("Watch an ad for \(amount * 2)",
+                                     color: .green,
+                                     height: .short,
+                                     icon: "ic_ad",
+                                     subtitle: nil,
+                                     badge: nil,
+                                     action: onWatchAd)
+                    } else {
+                        PlayNoVideoLine()
+                    }
                     // gift.take
                     GlossyButton("Take \(amount) coins",
                                  color: .cream,
@@ -59,5 +66,9 @@ struct DailyGiftSheet: View {
 #if DEBUG
 #Preview("Daily gift") {
     DailyGiftSheet(amount: 50, onWatchAd: {}, onTake: {}, onClose: {})
+}
+
+#Preview("Daily gift, no video") {
+    DailyGiftSheet(amount: 50, onWatchAd: {}, onTake: {}, onClose: {}, adAvailable: false)
 }
 #endif

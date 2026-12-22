@@ -52,6 +52,9 @@ struct RowhousePlayScreen<Board: View>: View {
     @State private var note: String?
     @State private var noteToken = 0
     @State private var partiesAtStart = 0
+    /// Set by the first "leave" tap (Next, Play again, Try again, Back to street, Start again, Home). Later taps are
+    /// ignored; the route change replaces this screen (new id), which starts with a fresh false.
+    @State private var isLeaving = false
 
     private let board: (PlaySession, Bool) -> Board
     private let next: () -> Void
@@ -144,8 +147,8 @@ struct RowhousePlayScreen<Board: View>: View {
                 vibration: setting(\.hapticsOn),
                 // Leaving pause never shows an ad (money rules): these only change the route.
                 onResume: { overlay = .none },
-                onRestart: { restart() },
-                onHome: { goHome() }
+                onRestart: { leaveOnce(restart) },
+                onHome: { leaveOnce(goHome) }
             )
         case .twist(let key):
             twistCard(key)
@@ -240,7 +243,7 @@ struct RowhousePlayScreen<Board: View>: View {
                 unlock: info.unlock,
                 canDouble: canDouble(info.coins),
                 onDouble: { Task { await doubleCoins(info.coins) } },
-                onNext: { next() }
+                onNext: { leaveOnce(next) }
             )
         } else if session.mode == .endless {
             ClassicOverScreen(
@@ -251,14 +254,21 @@ struct RowhousePlayScreen<Board: View>: View {
                 streetParties: info.parties,
                 bonusCoins: info.coins,
                 canDouble: canDouble(info.coins),
-                onPlayAgain: { next() },
+                onPlayAgain: { leaveOnce(next) },
                 onDouble: { Task { await doubleCoins(info.coins) } },
-                onStreet: { goHome() }
+                onStreet: { leaveOnce(goHome) }
             )
         } else {
             // A retry deals new pieces on the same board (the board counts the attempt).
-            LostSheet(onTryAgain: { retry() }, onHome: { goHome() })
+            LostSheet(onTryAgain: { leaveOnce(retry) }, onHome: { leaveOnce(goHome) })
         }
+    }
+
+    /// R03-10-014: a double tap must not deal two games (or count two attempts).
+    private func leaveOnce(_ action: () -> Void) {
+        guard !isLeaving, !isBusy else { return }
+        isLeaving = true
+        action()
     }
 
     private func canDouble(_ coins: Int) -> Bool {
@@ -334,6 +344,9 @@ struct RowhousePlayScreen<Board: View>: View {
 
     private func begin() {
         let director = services.director
+        // R03-10-015: no app-open ad over a board. The shell also sets this from the route (and clears it when the
+        // route leaves play); not cleared in onDisappear, because "Next" may run the old onDisappear after the new onAppear.
+        director.isInGame = true
         session.onMove = { [weak director] in director?.notePlay() }
         director.notePlay()
         services.haptics.prepare()
@@ -467,8 +480,11 @@ struct RowhousePlayScreen<Board: View>: View {
             coins = economy.recordJourneyWin(level: session.level, stars: stars)
             if isFirstWin { unlock = unlockFor(level: session.level) }
         case .daily:
-            let isFirstToday = !economy.isDailyDone()
-            economy.recordDailyWin()
+            // R03-10-025: the win counts for the board's own day (the day it was dealt), also when it is won
+            // after midnight. The board picks its day from session.startedAt too (RowhouseBoardModel).
+            let boardDay: Date = session.startedAt
+            let isFirstToday = !economy.isDailyDone(now: boardDay)
+            economy.recordDailyWin(now: boardDay)
             if isFirstToday {
                 coins = RowhouseRules.dailyCoins
                 economy.addCoins(coins, source: "daily_block")

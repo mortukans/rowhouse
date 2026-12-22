@@ -88,7 +88,7 @@ struct BoardTopBar: View {
     private func goalView(_ goal: RowhouseGoal) -> some View {
         let left: Int = model.left(goal)
         let key: String = RowhouseBoardModel.goalKey(goal)
-        let spoken: String = goalName(goal) + ", \(left) to go"
+        let spoken: String = goalName(goal) + (left > 0 ? ", \(left) to go" : ", done")
         return HStack(spacing: 5) {
             goalIcon(goal)
                 .frame(width: 34, height: 34)
@@ -115,17 +115,17 @@ struct BoardTopBar: View {
         .accessibilityLabel(spoken)
     }
 
-    /// Goal words for VoiceOver.
+    /// Goal words for VoiceOver, read as a task: "Bring the cats home, 3 to go".
     private func goalName(_ goal: RowhouseGoal) -> String {
         switch goal.t {
-        case "line": return "Lines"
-        case "cat": return "Cats"
-        case "lantern": return "Lanterns"
-        case "mail": return "Letters"
-        case "snow": return "Snow"
-        case "party": return "Street Parties"
-        case "colour": return BoardAccessText.colourName(goal.k) + " houses"
-        default: return goal.t
+        case "line": return "Light up streets"
+        case "cat": return "Bring the cats home"
+        case "lantern": return "Collect the lanterns"
+        case "mail": return "Deliver the letters"
+        case "snow": return "Clear the snow"
+        case "party": return "Throw Street Parties"
+        case "colour": return "Light up " + BoardAccessText.colourName(goal.k).lowercased() + " houses"
+        default: return "Goal"
         }
     }
 

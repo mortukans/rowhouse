@@ -55,6 +55,8 @@ final class RowhouseBoardModel: ObservableObject {
     @Published private(set) var slotFrames: [CGRect] = []
     /// Goes up when the shell added a helper (ad or coins), so the helper bar redraws its counts.
     @Published private(set) var helperTick = 0
+    /// The level could not be loaded: the view shows a message and a way back to the street.
+    @Published private(set) var loadFailed = false
 
     /// The board that last took the helper bridge, so an old board leaving cannot unhook a new one.
     private static var bridgeOwner: ObjectIdentifier?
@@ -73,6 +75,12 @@ final class RowhouseBoardModel: ObservableObject {
     /// The attempt this journey board was dealt with, and whether it has been counted in RowhouseProgress.attempts.
     private var attempt = 0
     private var isAttemptCounted = true
+    /// load() is async (the Daily Block is planned off the main thread): a second .task must not load twice.
+    private var isLoading = false
+    /// session.revives already shown on the board. A restored revived game raises session.revives without a new revive.
+    private var handledRevives = 0
+    /// Goes up on undo, so flights started before it do not touch the counters when they land.
+    private var flightEra = 0
 
     init(session: PlaySession) {
         self.session = session
@@ -84,7 +92,9 @@ final class RowhouseBoardModel: ObservableObject {
     }
 
     func load(services: GameServices) async {
-        guard scene == nil else { return }
+        guard scene == nil, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
         self.services = services
         giveStartHelpers()
         day = session.mode == .daily ? RowhouseGenerator.dayNumber(for: session.startedAt) : 0
@@ -92,7 +102,10 @@ final class RowhouseBoardModel: ObservableObject {
         let level: RowhouseLevel
         switch session.mode {
         case .journey:
-            guard let found = try? LevelStore<RowhouseLevel>().level(number: session.level) else { return }
+            guard let found = try? LevelStore<RowhouseLevel>().level(number: session.level) else {
+                loadFailed = true
+                return
+            }
             level = found
         case .daily:
             // Plays whole games to be sure the board can be finished, so it must not run on the main thread.
@@ -105,22 +118,54 @@ final class RowhouseBoardModel: ObservableObject {
         }
         if let saved = savedState() {
             // Same board, same tray, same random number: its attempt was counted when it was first played.
+            if saved.revived != 0 && session.revives == 0 {
+                // The game was revived before it was left: the session must know, so the revive offer
+                // (once per game) and the no-forced-ad rule hold after a resume. PlaySession only raises
+                // revives from a failed report; both changes land in this same main-actor turn, so the
+                // play screen never sees the failed report.
+                session.reportFail(score: saved.score)
+                session.revive()
+            }
+            handledRevives = session.revives
             show(level, state: saved)
             return
         }
         // A new game uses the next attempt, so a retry (after a loss, or Start again from pause, which drops the
         // open game) deals new pieces on the same board. The attempt counts once the first piece is down.
-        attempt = session.mode == .journey ? (progress.attempts[session.level] ?? 0) : 0
-        isAttemptCounted = session.mode != .journey
+        switch session.mode {
+        case .journey: attempt = progress.attempts[session.level] ?? 0
+        case .daily: attempt = progress.dailyAttempts[day] ?? 0
+        case .endless: attempt = 0
+        }
+        isAttemptCounted = session.mode == .endless
+        handledRevives = session.revives
         show(level, state: RowhouseEngine.newGame(level, attempt: attempt))
     }
 
+    /// At most once per session (isAttemptCounted), and never below what is already stored.
     private func countAttempt() {
         guard !isAttemptCounted else { return }
         isAttemptCounted = true
         var copy = progress
-        copy.attempts[session.level] = attempt + 1
+        switch session.mode {
+        case .journey:
+            copy.attempts[session.level] = max(copy.attempts[session.level] ?? 0, attempt + 1)
+        case .daily:
+            let today: Int = day
+            var kept: [Int: Int] = copy.dailyAttempts.filter { $0.key >= today - 1 }
+            kept[today] = max(kept[today] ?? 0, attempt + 1)
+            copy.dailyAttempts = kept
+        case .endless:
+            return
+        }
         progress = copy
+    }
+
+    /// session.revives went up: give the board its revive, unless that count was already on the board (restored game).
+    func sessionRevived(_ count: Int) {
+        guard count > handledRevives else { return }
+        handledRevives = count
+        scene?.revive()
     }
 
     private func giveStartHelpers() {
@@ -131,7 +176,7 @@ final class RowhouseBoardModel: ObservableObject {
 
     /// The game left in the middle, if it is the one being opened now.
     private func savedState() -> RowhouseState? {
-        guard let open = progress.openGame, open.mode == session.mode.rawValue, open.level == session.level,
+        guard let open = progress.openGames[session.mode.rawValue], open.level == session.level,
               open.day == day, open.state.over == 0, open.state.pieces > 0 else { return nil }
         return open.state
     }
@@ -141,12 +186,13 @@ final class RowhouseBoardModel: ObservableObject {
     func saveOpenGame() {
         guard let state = scene?.state else { return }
         var copy = progress
+        let mode: String = session.mode.rawValue
         if state.over == 0 && state.pieces > 0 {
-            copy.openGame = RowhouseProgress.OpenGame(
-                mode: session.mode.rawValue, level: session.level, day: day, seed: session.seed, state: state)
-        } else if copy.openGame?.mode == session.mode.rawValue && copy.openGame?.level == session.level {
-            // Only this game's own entry is dropped; an open game of another mode stays.
-            copy.openGame = nil
+            copy.openGames[mode] = RowhouseProgress.OpenGame(
+                mode: mode, level: session.level, day: day, seed: session.seed, state: state)
+        } else if copy.openGames[mode]?.level == session.level {
+            // Only this game's own entry is dropped; the open games of the other modes stay.
+            copy.clearOpenGame(mode: mode)
         }
         if copy != progress { progress = copy }
     }
@@ -266,7 +312,7 @@ final class RowhouseBoardModel: ObservableObject {
         countAttempt()
         fillStats(state)
         var copy = progress
-        copy.openGame = nil
+        copy.clearOpenGame(mode: session.mode.rawValue)
         if session.mode == .journey && state.over == 2 {
             // A win starts the count again. A loss was already counted when the game began.
             copy.attempts[session.level] = 0
@@ -328,6 +374,7 @@ final class RowhouseBoardModel: ObservableObject {
         let hasGoal = goals.contains { $0.t == goal }
         let target = hasGoal ? goal : "mayor"
         if hasGoal { inFlight[goal, default: 0] += 1 }
+        let era: Int = flightEra
         nextFlight += 1
         let duration = isCoin ? 0.7 : BoardTokens.fly
         let flight = BoardFlight(
@@ -337,7 +384,7 @@ final class RowhouseBoardModel: ObservableObject {
         let id = flight.id
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard let self = self else { return }
+            guard let self = self, self.flightEra == era else { return }
             self.flights.removeAll { $0.id == id }
             if hasGoal {
                 self.inFlight[goal] = max(0, (self.inFlight[goal] ?? 1) - 1)
@@ -348,6 +395,13 @@ final class RowhouseBoardModel: ObservableObject {
                 self.services?.haptics.tick()
             }
         }
+    }
+
+    /// Undo: the icons of the undone move must not land on the counters.
+    func clearFlights() {
+        flightEra += 1
+        flights.removeAll()
+        inFlight.removeAll()
     }
 
     // MARK: Signs and toasts

@@ -68,13 +68,26 @@ platform :ios do
       build_number: ENV.fetch("BUILD_NUMBER", Time.now.strftime("%Y%m%d%H%M")),
     )
 
+    # TestFlight keeps Google TEST ads allowed by default. An App Store build runs strict with ALLOW_TEST_ADS=NO.
+    allow_test_ads = ENV["ALLOW_TEST_ADS"] || "YES"
+    UI.user_error!("ALLOW_TEST_ADS must be YES or NO, got #{allow_test_ads}") unless %w[YES NO].include?(allow_test_ads)
+
+    # FORCE_TEST_ADS=0 switches Config.plist ForceTestAds off before the build (real AdMob ids must be in it).
+    if ENV["FORCE_TEST_ADS"] == "0"
+      config_plist = File.expand_path("../Resources/Config.plist", __dir__)
+      UI.user_error!("Config.plist not found at #{config_plist}") unless File.exist?(config_plist)
+      sh("/usr/libexec/PlistBuddy", "-c", "Set :ForceTestAds false", config_plist)
+      UI.message("ForceTestAds set to false in #{config_plist}")
+    end
+
     gym(
       project: XCODEPROJ, scheme: SCHEME, configuration: "Release",
       export_method: "app-store", clean: true,
       output_directory: "build", output_name: "Rowhouse.ipa",
       # TestFlight tester builds open everything (SeedSaves.maxedForTesting); App Store builds set TESTER_MAX=0
-      # TestFlight builds show Google TEST ads until real AdMob ids are in Config.plist (check-config.sh allows it with ALLOW_TEST_ADS=YES)
-      xcargs: "-allowProvisioningUpdates ALLOW_TEST_ADS=YES" + (ENV["TESTER_MAX"] == "1" ? " SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) TESTER_MAX'" : ""),
+      # TestFlight builds show Google TEST ads until real AdMob ids are in Config.plist (check-config.sh allows it with ALLOW_TEST_ADS=YES;
+      # ALLOW_TEST_ADS comes from ENV, default YES)
+      xcargs: "-allowProvisioningUpdates ALLOW_TEST_ADS=#{allow_test_ads}" + (ENV["TESTER_MAX"] == "1" ? " SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) TESTER_MAX'" : ""),
       export_options: { provisioningProfiles: { APP_ID => profile } },
     )
 

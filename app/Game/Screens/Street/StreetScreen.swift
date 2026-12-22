@@ -15,6 +15,8 @@ struct StreetModel: Equatable {
     /// Window light id: candle, moon, rose, mint, aurora or glass.
     var skin: String = "candle"
     var isNight: Bool = false
+    /// False when no rewarded video is loaded; the daily gift sheet then hides its ad button.
+    var adAvailable: Bool = true
 
     /// Daily gift: 50 coins, 100 with the pass (ui.js COINS.gift / passGift). The ad doubles it.
     var giftAmount: Int { return hasPass ? 100 : 50 }
@@ -102,7 +104,8 @@ struct StreetScreen: View {
                                    showGift = false
                                    onGiftTake()
                                },
-                               onClose: { showGift = false })
+                               onClose: { showGift = false },
+                               adAvailable: model.adAvailable)
                     .transition(.opacity)
                     .zIndex(11)
             }

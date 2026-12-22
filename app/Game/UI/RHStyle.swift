@@ -77,6 +77,29 @@ enum RH {
         return Font.system(size: size, weight: fallback, design: .rounded)
     }
 
+    /// Baloo 2 for reading text on sheets: starts at `size` and grows a little with Dynamic Type
+    /// (relative to .body). Sheet caps Dynamic Type at .xxLarge so layouts stay intact.
+    /// Game text (board, HUD, buttons, signs) keeps using the fixed `font(_:_:)`.
+    static func sheetFont(_ size: CGFloat, _ weight: RHWeight = .bold) -> Font {
+        let name: String?
+        let fallback: Font.Weight
+        switch weight {
+        case .semibold:
+            name = font600
+            fallback = .semibold
+        case .bold:
+            name = font700
+            fallback = .bold
+        case .heavy:
+            name = font800
+            fallback = .heavy
+        }
+        if let found = name {
+            return Font.custom(found, size: size, relativeTo: .body)
+        }
+        return Font.system(size: size, weight: fallback, design: .rounded)
+    }
+
     /// PostScript name for SpriteKit labels or UIKit (nil if the font is missing).
     static func fontName(_ weight: RHWeight = .bold) -> String? {
         switch weight {
@@ -595,6 +618,7 @@ struct Sheet<Content: View>: View {
 
     @State private var shown: Bool = false
     @State private var armed: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     init(title: String,
          signColor: RHSignColor = .blue,
@@ -617,25 +641,46 @@ struct Sheet<Content: View>: View {
                 .opacity(shown ? 1 : 0)
                 .allowsHitTesting(false)
                 .ignoresSafeArea()
-            Panel(title: title, signColor: signColor, onClose: onClose) {
-                content
+            // Fits: the panel as before. Taller than the screen (small phone, big text): it scrolls.
+            ViewThatFits(in: .vertical) {
+                panel
+                    .padding(.vertical, 12)
+                ScrollView(.vertical, showsIndicators: false) {
+                    panel
+                        .padding(.vertical, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .frame(maxWidth: 372)
-            .padding(.horizontal, 16)
-            .scaleEffect(shown ? 1 : 0.8)
-            .offset(y: shown ? 0 : 30)
+            .scaleEffect((shown || reduceMotion) ? 1 : 0.8)
+            .offset(y: (shown || reduceMotion) ? 0 : 30)
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(armed)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .onAppear {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) {
-                shown = true
+            if reduceMotion {
+                // Reduce Motion: a plain fade, no spring, no scale, no slide.
+                withAnimation(.easeOut(duration: 0.2)) {
+                    shown = true
+                }
+            } else {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) {
+                    shown = true
+                }
             }
         }
         .task {
             try? await Task.sleep(nanoseconds: 280_000_000)
             armed = true
         }
+    }
+
+    private var panel: some View {
+        Panel(title: title, signColor: signColor, onClose: onClose) {
+            content
+        }
+        .frame(maxWidth: 372)
+        .padding(.horizontal, 16)
     }
 }
 
@@ -701,6 +746,7 @@ struct Pill: View {
 struct RHToggle: View {
     let title: String
     @Binding var isOn: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     init(_ title: String, isOn: Binding<Bool>) {
         self.title = title
@@ -709,8 +755,13 @@ struct RHToggle: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.62)) {
+            if reduceMotion {
+                // Reduce Motion: the knob does not slide; the new state fades in.
                 isOn.toggle()
+            } else {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.62)) {
+                    isOn.toggle()
+                }
             }
         } label: {
             HStack(spacing: 12) {
@@ -719,7 +770,16 @@ struct RHToggle: View {
                     .foregroundStyle(RH.ink)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                RHSwitch(isOn: isOn)
+                if reduceMotion {
+                    // Two still switches, cross-faded: opacity only.
+                    ZStack {
+                        RHSwitch(isOn: false).opacity(isOn ? 0 : 1)
+                        RHSwitch(isOn: true).opacity(isOn ? 1 : 0)
+                    }
+                    .animation(.easeInOut(duration: 0.15), value: isOn)
+                } else {
+                    RHSwitch(isOn: isOn)
+                }
             }
             .padding(.horizontal, 4)
             .frame(minHeight: 50)

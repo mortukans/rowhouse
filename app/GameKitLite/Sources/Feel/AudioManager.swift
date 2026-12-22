@@ -72,6 +72,8 @@ final class AudioManager {
     private var isMusicOn = true
     private var isSoundOn = true
     private var isSuspended = false
+    /// Set by the silence-secondary-audio notification (true: another app plays). Nil: ask the session.
+    private var otherAppAudio: Bool?
     private var observers: [NSObjectProtocol] = []
 
     // Music
@@ -108,6 +110,21 @@ final class AudioManager {
                     self.activateSession()
                     self.updateMusic()
                 }
+            }
+        })
+        // Another app (Music, a podcast) starts or stops playing: pause our music and bring it back after.
+        // updateMusic still respects the music setting, ads and the background.
+        observers.append(center.addObserver(
+            forName: AVAudioSession.silenceSecondaryAudioHintNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionSilenceSecondaryAudioHintTypeKey] as? UInt
+            let otherAppStarted: Bool? = raw.map { $0 == AVAudioSession.SilenceSecondaryAudioHintType.begin.rawValue }
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.otherAppAudio = otherAppStarted
+                self.updateMusic()
             }
         })
         observers.append(center.addObserver(
@@ -212,6 +229,8 @@ final class AudioManager {
 
     func resume() {
         isSuspended = false
+        // Notifications are not delivered in the background: read the session afresh.
+        otherAppAudio = nil
         activateSession()
         updateMusic()
     }
@@ -369,7 +388,7 @@ final class AudioManager {
 
     private func updateMusic() {
         guard musicBuffer != nil else { return }
-        let playerHasOwnMusic = AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+        let playerHasOwnMusic = otherAppAudio ?? AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
         if isMusicOn, !isSuspended, !playerHasOwnMusic {
             startMusic()
         } else {

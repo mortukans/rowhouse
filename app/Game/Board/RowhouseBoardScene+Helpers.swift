@@ -25,11 +25,16 @@ extension RowhouseBoardScene {
     }
 
     /// Plans on a background thread, then shows the first move until the next touch.
-    func showHint() {
+    /// `shown` is called once on the main thread: true when a hint is on the board (charge it then), false when not.
+    func showHint(shown: @escaping (Bool) -> Void) {
         let current: RowhouseState = state
         Task { @MainActor [weak self] in
             let plan = await Task.detached(priority: .userInitiated) { RowhousePlanner.safePlan(current) }.value
-            guard let self = self, self.state == current, let move = plan?.first, let piece = current.tray[move.slot] else { return }
+            guard let self = self, self.state == current, self.draggedSlot == nil,
+                  let move = plan?.first, let piece = current.tray[move.slot] else {
+                shown(false)
+                return
+            }
             self.clearHint()
             let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
             let node: SKNode = self.pieceNode(piece, size: self.cell, light: 0)
@@ -40,6 +45,7 @@ extension RowhouseBoardScene {
             node.run(.repeatForever(.sequence([.fadeAlpha(to: 0.82, duration: 0.6), .fadeAlpha(to: 0.54, duration: 0.6)])), withKey: "pulse")
             self.houseLayer.addChild(node)
             self.onSound?("hint")
+            shown(true)
         }
     }
 

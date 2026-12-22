@@ -46,6 +46,8 @@ struct SaveData: Codable, Equatable {
 
     /// Coin purchases already paid out, so a purchase is never paid twice or lost.
     var grantedTransactions: [String] = []
+    /// When full-screen ads were last seen, so ad pacing survives a relaunch.
+    var adHistory: AdHistory = AdHistory()
     /// JSON of the game's own save structs, by key.
     var blobs: [String: Data] = [:]
 
@@ -57,7 +59,7 @@ struct SaveData: Codable, Equatable {
         case dailyDoneKeys, dailyStreak, lastGiftKey, giftIndex, lastPassGiftKey, freeHintsKey, freeHintsUsed
         case ownedSkins, selectedSkin, skinTryOutUsed
         case settings, tutorialDone, reminderAsked, lastReviewAskAt, lastReviewVersion
-        case grantedTransactions, blobs
+        case grantedTransactions, adHistory, blobs
     }
 
     /// Missing keys get their default, so old saves keep working when fields are added.
@@ -90,6 +92,7 @@ struct SaveData: Codable, Equatable {
         lastReviewAskAt = try box.decodeIfPresent(Date.self, forKey: .lastReviewAskAt)
         lastReviewVersion = try box.decodeIfPresent(String.self, forKey: .lastReviewVersion) ?? ""
         grantedTransactions = try box.decodeIfPresent([String].self, forKey: .grantedTransactions) ?? []
+        adHistory = (try? box.decodeIfPresent(AdHistory.self, forKey: .adHistory)) ?? AdHistory()
         blobs = try box.decodeIfPresent([String: Data].self, forKey: .blobs) ?? [:]
     }
 
@@ -138,6 +141,8 @@ final class SaveStore: ObservableObject {
     private let usesCloud: Bool
     private let cloudKey = "save_v1"
     private var pendingWrite: Task<Void, Never>?
+    /// The file found at launch is copied to the backup once per launch, on the first flush, and only if it decoded.
+    private var backupPending: Bool
     private var cloudObserver: NSObjectProtocol?
 
     /// - Parameter usesCloud: needs the iCloud key-value storage capability in Xcode. Leave false without it.
@@ -150,7 +155,9 @@ final class SaveStore: ObservableObject {
         self.usesCloud = usesCloud
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
-        var loaded = SaveStore.read(fileURL) ?? SaveStore.read(backupURL) ?? SaveData()
+        let fromFile = SaveStore.read(fileURL)
+        backupPending = fromFile != nil
+        var loaded = fromFile ?? SaveStore.read(backupURL) ?? SaveData()
         loaded.migrate()
         data = loaded
 
@@ -176,7 +183,9 @@ final class SaveStore: ObservableObject {
         pendingWrite = nil
         do {
             let encoded = try SaveStore.encoder.encode(data)
-            if SaveStore.read(fileURL) != nil {
+            // The file decoded at launch is the last known good one. Copy its bytes once; no decoding on each flush.
+            if backupPending {
+                backupPending = false
                 try? FileManager.default.removeItem(at: backupURL)
                 try? FileManager.default.copyItem(at: fileURL, to: backupURL)
             }

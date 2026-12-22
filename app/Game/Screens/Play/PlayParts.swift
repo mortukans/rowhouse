@@ -38,7 +38,8 @@ struct PlayNoVideoLine: View {
     var body: some View {
         // Not in strings.en.json: wording given by the product owner for "no ad loaded".
         Text("No video right now")
-            .font(RH.font(16, .semibold))
+            .font(RH.sheetFont(16, .semibold))
+            .multilineTextAlignment(.center)
             .foregroundStyle(RH.inkSoft)
             .frame(maxWidth: .infinity, minHeight: 56)
             .accessibilityAddTraits(.isStaticText)
@@ -76,7 +77,7 @@ struct PlayLead: View {
 
     var body: some View {
         Text(text)
-            .font(RH.font(18, .semibold))
+            .font(RH.sheetFont(18, .semibold))
             .foregroundStyle(RH.ink)
             .multilineTextAlignment(.center)
             .lineSpacing(3)

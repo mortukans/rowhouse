@@ -14,8 +14,8 @@ struct RowhouseSettingsSheet: View {
     let onHowToPlay: () -> Void
     let onHelp: (() -> Void)?
     let onPrivacy: (() -> Void)?
-    /// Opens Google's consent form again.
-    let onAdChoices: () -> Void
+    /// Opens Google's consent form again. nil hides "Ad choices" (ConsentManager.needsPrivacyRow is false).
+    let onAdChoices: (() -> Void)?
     let onTerms: (() -> Void)?
     let onRestore: () -> Void
     let onClose: () -> Void
@@ -29,7 +29,7 @@ struct RowhouseSettingsSheet: View {
         onHowToPlay: @escaping () -> Void,
         onHelp: (() -> Void)?,
         onPrivacy: (() -> Void)?,
-        onAdChoices: @escaping () -> Void,
+        onAdChoices: (() -> Void)?,
         onTerms: (() -> Void)?,
         onRestore: @escaping () -> Void,
         onClose: @escaping () -> Void
@@ -70,7 +70,9 @@ struct RowhouseSettingsSheet: View {
                     if let onPrivacy = onPrivacy {
                         button("Privacy", action: onPrivacy) // set.privacy
                     }
-                    button("Ad choices", action: onAdChoices) // set.adchoice
+                    if let onAdChoices = onAdChoices {
+                        button("Ad choices", action: onAdChoices) // set.adchoice
+                    }
                     if let onTerms = onTerms {
                         button("Terms", action: onTerms) // set.terms
                     }

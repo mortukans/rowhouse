@@ -13,13 +13,42 @@ struct RowhouseProgress: Codable, Equatable {
     var liftsHigh = true
     var parties = 0
     var catsHome = 0
-    /// The board the player left in the middle.
-    var openGame: OpenGame?
+    /// The boards the player left in the middle, one per mode, keyed by GameMode.rawValue.
+    var openGames: [String: OpenGame] = [:]
+    /// Daily Block games started per day (RowhouseGenerator.dayNumber). Attempt n deals new pieces on the same board.
+    var dailyAttempts: [Int: Int] = [:]
     /// The three onboarding boards were played (or the player already had progress before onboarding existed).
     var onboardingDone = false
 
     enum CodingKeys: String, CodingKey {
-        case gotStartHelpers, attempts, seenTwists, liftsHigh, parties, catsHome, openGame, onboardingDone
+        case gotStartHelpers, attempts, seenTwists, liftsHigh, parties, catsHome, openGames, dailyAttempts, onboardingDone
+    }
+
+    /// Builds before R03-10-007 kept a single open game under this key.
+    enum LegacyKeys: String, CodingKey {
+        case openGame
+    }
+
+    /// Old single-slot accessor, kept so older call sites compile. Reading gives any open game;
+    /// setting nil drops ALL open games (use clearOpenGame(mode:) to drop one); setting a game stores it under its mode.
+    var openGame: OpenGame? {
+        get {
+            let modes: [String] = openGames.keys.sorted()
+            guard let first = modes.first else { return nil }
+            return openGames[first]
+        }
+        set {
+            if let game = newValue {
+                openGames[game.mode] = game
+            } else {
+                openGames.removeAll()
+            }
+        }
+    }
+
+    /// Drops the open game of one mode (GameMode.rawValue); the other modes keep theirs.
+    mutating func clearOpenGame(mode: String) {
+        openGames[mode] = nil
     }
 
     struct OpenGame: Codable, Equatable {
@@ -46,7 +75,16 @@ extension RowhouseProgress {
         parties = try values.decodeIfPresent(Int.self, forKey: .parties) ?? 0
         catsHome = try values.decodeIfPresent(Int.self, forKey: .catsHome) ?? 0
         // A broken open game must not cost the rest of the progress.
-        openGame = try? values.decodeIfPresent(OpenGame.self, forKey: .openGame)
+        let games: [String: OpenGame]? = try? values.decodeIfPresent([String: OpenGame].self, forKey: .openGames)
+        openGames = games ?? [:]
+        dailyAttempts = (try? values.decodeIfPresent([Int: Int].self, forKey: .dailyAttempts)) ?? [:]
+        // Migrate the single open game of an older save into its mode's slot.
+        if let legacy = try? decoder.container(keyedBy: LegacyKeys.self) {
+            let old: OpenGame? = try? legacy.decodeIfPresent(OpenGame.self, forKey: .openGame)
+            if let old = old, openGames[old.mode] == nil {
+                openGames[old.mode] = old
+            }
+        }
         onboardingDone = try values.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? false
     }
 }

@@ -111,7 +111,11 @@ final class Economy: ObservableObject {
 
     func freeHintsLeft(isPass: Bool, now: Date = Date()) -> Int {
         guard isPass else { return 0 }
-        let usedToday = save.data.freeHintsKey == DayClock.key(for: now) ? save.data.freeHintsUsed : 0
+        let today = DayClock.key(for: now)
+        let lastKey = save.data.freeHintsKey
+        // A clock set back to an earlier day must not refill the free hints: only a later day starts fresh.
+        if Economy.isLaterDay(lastKey, than: today) { return 0 }
+        let usedToday = lastKey == today ? save.data.freeHintsUsed : 0
         return max(0, rules.passFreeHintsPerDay - usedToday)
     }
 
@@ -121,7 +125,7 @@ final class Economy: ObservableObject {
         if freeHintsLeft(isPass: isPass, now: now) > 0 {
             let today = DayClock.key(for: now)
             save.update { data in
-                if data.freeHintsKey != today {
+                if Economy.isLaterDay(today, than: data.freeHintsKey) {
                     data.freeHintsKey = today
                     data.freeHintsUsed = 0
                 }
@@ -142,8 +146,14 @@ final class Economy: ObservableObject {
 
     // MARK: Gifts
 
+    /// "yyyy-MM-dd" keys sort like dates. A gift pays only on a day after the last claim, so moving the clock
+    /// back (or forth and back again) never pays twice. An empty key means never claimed.
+    nonisolated static func isLaterDay(_ today: String, than lastKey: String) -> Bool {
+        return today > lastKey
+    }
+
     func isDailyGiftReady(now: Date = Date()) -> Bool {
-        return save.data.lastGiftKey != DayClock.key(for: now)
+        return Economy.isLaterDay(DayClock.key(for: now), than: save.data.lastGiftKey)
     }
 
     var nextGiftCoins: Int {
@@ -169,7 +179,7 @@ final class Economy: ObservableObject {
     /// The pass holder's daily coins. Returns 0 if not a pass holder or already paid today.
     func claimPassGift(isPass: Bool, now: Date = Date()) -> Int {
         let today = DayClock.key(for: now)
-        guard isPass, save.data.lastPassGiftKey != today else { return 0 }
+        guard isPass, Economy.isLaterDay(today, than: save.data.lastPassGiftKey) else { return 0 }
         save.update { $0.lastPassGiftKey = today }
         addCoins(rules.passDailyCoins, source: "pass_gift")
         return rules.passDailyCoins
