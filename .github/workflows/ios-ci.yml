@@ -1,15 +1,12 @@
 name: iOS CI
 
-# Build + unit tests on a macOS runner (no signing). Runs on every push to main and on demand.
+# Build + unit tests on a macOS runner (no signing). Manual only (the Mac runners are shared by many projects).
 on:
-  push:
-    branches: [main, r2]
-    paths-ignore: ["handoff/**", "docs/**", "*.md"]
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Runner label (macos-15-intel when Apple Silicon runners are short, or macos-26)'
-        default: macos-15-intel
+        description: 'Runner label (macos-15 when Apple Silicon runners are short, or macos-26)'
+        default: macos-15
       screens:
         description: "Also run the app in the simulator and save screenshots (UI tests)"
         type: boolean
@@ -24,7 +21,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

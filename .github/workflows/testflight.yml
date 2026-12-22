@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "Runner label (macos-15-intel when Apple Silicon runners are short, or macos-26)"
-        default: macos-15-intel
+        description: "Runner label (macos-15 when Apple Silicon runners are short, or macos-26)"
+        default: macos-15
       release_notes:
         description: What to test (shown to testers)
         required: false
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
     defaults:
       run:
