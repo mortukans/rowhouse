@@ -61,7 +61,7 @@ final class RowhouseBoardScene: SKScene {
     private var lineGlow: SKNode?
     var isBuilt = false
     var bulbOn: [SKSpriteNode] = []
-    var moonLit: SKSpriteNode?
+    var moonLit: SKNode?
     var moonGlow: SKSpriteNode?
 
     var isCalm: Bool { return UIAccessibility.isReduceMotionEnabled }

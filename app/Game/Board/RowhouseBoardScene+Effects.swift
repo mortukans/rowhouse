@@ -110,7 +110,7 @@ extension RowhouseBoardScene {
         }
         let isNear: Bool = state.night != 0 || state.pending != 0
         let target: CGFloat = isNear ? 1 : 0
-        for node in [moonLit, moonGlow] {
+        for node in [moonLit, moonGlow as SKNode?] {
             guard let node = node else { continue }
             if animated {
                 node.run(.fadeAlpha(to: target, duration: 0.5), withKey: "light")

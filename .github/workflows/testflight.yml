@@ -4,6 +4,10 @@ name: iOS → TestFlight
 on:
   workflow_dispatch:
     inputs:
+      run_tests:
+        description: Run the unit tests first (report only)
+        type: boolean
+        default: true
       runner:
         description: "Runner label (macos-15 when Apple Silicon runners are short, or macos-26)"
         default: macos-15
@@ -70,6 +74,18 @@ jobs:
           curl -sSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP" && export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           xcodegen generate
 
+      - name: Unit tests (simulator), report only, does not block the upload
+        if: ${{ inputs.run_tests }}
+        continue-on-error: true
+        run: |
+          NAME=$(xcrun simctl list devices available | grep -oE "iPhone 1[5-9] Pro" | sort -u | sort -V | tail -1)
+          xcodebuild build-for-testing test-without-building -project Rowhouse.xcodeproj -scheme Rowhouse -configuration Debug \
+            -destination "platform=iOS Simulator,name=$NAME" -derivedDataPath "$RUNNER_TEMP/dd" -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/tests.log" 2>&1 || true
+          grep -E "error:|Test Case .* failed|XCTAssert|Executed [0-9]+ tests|[*][*] (TEST|BUILD)" "$RUNNER_TEMP/tests.log" | sort -u | head -200 || true
+          grep -E "^\[ROWHOUSE\]" "$RUNNER_TEMP/tests.log" | sort -u | head -50 || true
+          grep -qF "** TEST EXECUTE SUCCEEDED **" "$RUNNER_TEMP/tests.log"
+
       - name: Build + upload to TestFlight
         run: |
           gem install fastlane --no-document -q
@@ -83,5 +99,6 @@ jobs:
           path: |
             app/build/*.ipa
             ~/Library/Logs/gym/*.log
+            ${{ runner.temp }}/tests.log
           retention-days: 14
           if-no-files-found: ignore
