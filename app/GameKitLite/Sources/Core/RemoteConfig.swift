@@ -1,20 +1,21 @@
 import Combine
 import Foundation
 
-/// Coins, hints and gifts. The defaults are starting values; each game's DESIGN.md may set its own in remote_config.json.
+/// Coins, hints and gifts. The defaults are Rowhouse's values (MONETIZATION.md, GAME-DESIGN.md section 8), the same as
+/// Resources/remote_config.json, so a broken bundled file still gives the designed economy.
 struct EconomyRules: Codable, Equatable {
-    var startCoins: Int = 100
-    var winCoins: Int = 10
+    var startCoins: Int = 150
+    var winCoins: Int = 20
     var coinsPerStar: Int = 5
-    var hintCost: Int = 60
-    var boosterCost: Int = 120
+    var hintCost: Int = 30
+    var boosterCost: Int = 80
     /// One entry per day in a row; after the last one it starts again.
-    var dailyGiftCoins: [Int] = [50, 60, 80, 100, 120, 150, 300]
+    var dailyGiftCoins: [Int] = [50]
     var passDailyCoins: Int = 100
     var passFreeHintsPerDay: Int = 3
-    var coinPackSmall: Int = 1_000
-    var coinPackMedium: Int = 3_000
-    var coinPackLarge: Int = 8_000
+    var coinPackSmall: Int = 600
+    var coinPackMedium: Int = 1_800
+    var coinPackLarge: Int = 4_500
 }
 
 struct ReminderRules: Codable, Equatable {

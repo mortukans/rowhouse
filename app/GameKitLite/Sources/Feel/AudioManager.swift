@@ -3,6 +3,7 @@ import Foundation
 
 /// The sound names shared by all games. A game adds its own in an extension:
 ///     extension SoundName { static let slurpShort = SoundName("slurp_short") }
+/// The name is the event name of sounds.json ("place"), not a file: the variants (place_1 ... place_4) are picked here.
 struct SoundName: Hashable {
     let file: String
 
@@ -32,26 +33,67 @@ struct SoundName: Hashable {
     ]
 }
 
-/// Sounds and music. The "ambient" session respects the silent switch and lets the player's own music go on.
+/// Sounds and music, driven by Resources/sounds.json (a copy of handoff/09_AUDIO/sounds.json).
+/// - Effects: one event plays one file; events with variants pick one at random, never the same twice in a row.
+///   The mix level of each event ("volume") is multiplied with the `volume` the caller passes.
+/// - Music: the loop is decoded once and looped sample-exact with AVAudioPlayerNode, faded in over 600 ms,
+///   and ducked by 8 dB while win, fail, street_party or night_falls plays.
+/// The "ambient" session respects the silent switch and lets the player's own music go on.
 @MainActor
 final class AudioManager {
-    private let voicesPerSound = 4
-    private let extensions = ["m4a", "caf", "wav", "mp3"]
+    /// Music goes this many dB down under the stings below.
+    static let duckDecibels: Float = 8
+    static let duckingEvents: Set<String> = ["win", "fail", "street_party", "night_falls"]
 
-    private var pools: [SoundName: [AVAudioPlayer]] = [:]
-    private var nextVoice: [SoundName: Int] = [:]
-    private var music: AVAudioPlayer?
+    private let extensions = ["m4a", "caf", "wav", "mp3"]
+    /// Players per file. With variants the event has more files, so the per-event limit below decides.
+    private let playersPerFile = 3
+    /// At most this many of one event at once, at most `maxEffects` effects in all (stings and rewards always play).
+    private let defaultVoicesPerEvent = 3
+    private let voicesPerEvent: [String: Int] = ["cat_meow": 2]
+    private let maxEffects = 8
+    private let alwaysPlayGroups: Set<String> = ["sting", "reward"]
+    private let musicFadeInSeconds: Double = 0.6
+
+    private struct Event {
+        let name: String
+        /// File names without extension. One entry, or the variants.
+        let files: [String]
+        let volume: Float
+        let seconds: Double
+        let group: String
+    }
+
+    private var events: [String: Event] = [:]
+    private var pools: [String: [AVAudioPlayer]] = [:]
+    private var nextPlayer: [String: Int] = [:]
+    private var lastVariant: [String: Int] = [:]
+
     private var isMusicOn = true
     private var isSoundOn = true
     private var isSuspended = false
-    private var interruptionObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
+    // Music
+    private let engine = AVAudioEngine()
+    private let musicNode = AVAudioPlayerNode()
+    private var musicBuffer: AVAudioPCMBuffer?
+    private var isMusicScheduled = false
+    private var needsReschedule = false
+    private var fadeGain: Float = 0
+    private var duckGain: Float = 1
+    private var duckUntil: Date?
+    private var fadeTask: Task<Void, Never>?
+    private var duckTask: Task<Void, Never>?
+
+    /// Mix level of the music. sounds.json sets it in `prepare` (0.4 for Rowhouse).
     var musicVolume: Float = 0.45 {
-        didSet { music?.volume = musicVolume }
+        didSet { applyMusicVolume() }
     }
 
     init() {
-        interruptionObserver = NotificationCenter.default.addObserver(
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance(),
             queue: .main
@@ -59,22 +101,47 @@ final class AudioManager {
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let isOver = raw == AVAudioSession.InterruptionType.ended.rawValue
             Task { @MainActor [weak self] in
-                if isOver { self?.updateMusic() }
+                guard let self = self else { return }
+                // The system stopped the engine: start the loop again from a clean state.
+                self.needsReschedule = true
+                if isOver {
+                    self.activateSession()
+                    self.updateMusic()
+                }
             }
-        }
+        })
+        observers.append(center.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.needsReschedule = true
+                self.updateMusic()
+            }
+        })
     }
 
     /// Call once at launch with the game's own sounds added to the common ones.
+    /// Every event in sounds.json is loaded; names that are not in it are loaded as plain files.
     func prepare(sounds: [SoundName], musicFile: String? = "music_loop") {
         activateSession()
-        for sound in SoundName.common + sounds {
-            loadPool(sound)
+        let catalogue = loadCatalogue()
+        for (name, event) in catalogue.events where event.group != "music" {
+            events[name] = event
         }
-        if let musicFile = musicFile, let url = fileURL(musicFile) {
-            music = try? AVAudioPlayer(contentsOf: url)
-            music?.numberOfLoops = -1
-            music?.volume = musicVolume
-            music?.prepareToPlay()
+        for sound in SoundName.common + sounds where events[sound.file] == nil {
+            events[sound.file] = Event(name: sound.file, files: [sound.file], volume: 1, seconds: 0, group: "sfx")
+        }
+        for event in events.values {
+            event.files.forEach { loadPool($0) }
+        }
+        if let musicFile = musicFile {
+            if let level = catalogue.events[musicFile]?.volume {
+                musicVolume = level
+            }
+            loadMusic(musicFile, loopFrames: catalogue.loopFrames[musicFile])
         }
         updateMusic()
     }
@@ -83,27 +150,64 @@ final class AudioManager {
         isMusicOn = musicOn
         isSoundOn = soundOn
         if !soundOn {
-            pools.values.forEach { pool in pool.forEach { $0.stop() } }
+            stopAllEffects()
         }
         updateMusic()
     }
 
+    /// Plays one file of the event. `volume` is on top of the event's mix level from sounds.json.
     func play(_ sound: SoundName, volume: Float = 1) {
         guard isSoundOn, !isSuspended else { return }
-        guard let pool = pools[sound], !pool.isEmpty else { return }
-        let index = (nextVoice[sound] ?? 0) % pool.count
-        nextVoice[sound] = index + 1
+        guard let event = events[sound.file] ?? lazyEvent(sound.file), !event.files.isEmpty else { return }
+
+        let mustPlay = alwaysPlayGroups.contains(event.group)
+        if !mustPlay {
+            let limit = voicesPerEvent[event.name] ?? defaultVoicesPerEvent
+            if playingCount(of: event) >= limit || totalPlaying() >= maxEffects { return }
+        }
+
+        let file = event.files[pickVariant(for: event)]
+        guard let pool = pools[file], !pool.isEmpty else { return }
+        let index = (nextPlayer[file] ?? 0) % pool.count
+        nextPlayer[file] = index + 1
         let player = pool[index]
-        player.volume = volume
+        player.volume = max(0, min(1, event.volume * volume))
         player.currentTime = 0
         player.play()
+
+        if AudioManager.duckingEvents.contains(event.name) {
+            duckMusic(for: event.seconds > 0 ? event.seconds : player.duration)
+        }
+    }
+
+    /// Lowers the music by `duckDecibels` for this long, then brings it back. Overlapping calls extend it.
+    func duckMusic(for seconds: TimeInterval) {
+        let until = Date().addingTimeInterval(max(0.2, seconds))
+        if let current = duckUntil, current > until {
+            // An earlier, longer sting is still playing.
+        } else {
+            duckUntil = until
+        }
+        let target = powf(10, -AudioManager.duckDecibels / 20)
+        duckTask?.cancel()
+        duckTask = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            guard await self.glide(from: self.duckGain, to: target, seconds: 0.08, update: { self.duckGain = $0 }) else { return }
+            let wait = (self.duckUntil ?? Date()).timeIntervalSinceNow
+            if wait > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                if Task.isCancelled { return }
+            }
+            guard await self.glide(from: self.duckGain, to: 1, seconds: 0.5, update: { self.duckGain = $0 }) else { return }
+            self.duckUntil = nil
+        }
     }
 
     /// While an ad is on screen or the app is in the background.
     func suspend() {
         isSuspended = true
-        music?.pause()
-        pools.values.forEach { pool in pool.forEach { $0.stop() } }
+        stopAllEffects()
+        updateMusic()
     }
 
     func resume() {
@@ -112,7 +216,150 @@ final class AudioManager {
         updateMusic()
     }
 
-    // MARK: Private
+    // MARK: Catalogue (sounds.json)
+
+    private struct SoundsFile: Decodable {
+        let sounds: [Item]
+    }
+
+    private struct Item: Decodable {
+        let name: String
+        let file: String?
+        let m4a: String?
+        let seconds: Double?
+        let group: String?
+        let volume: Double?
+        let variants: [Variant]?
+        let loopFrames: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case name, file, m4a, seconds, group, volume, variants
+            case loopFrames = "loop_frames"
+        }
+    }
+
+    private struct Variant: Decodable {
+        let file: String?
+        let m4a: String?
+    }
+
+    private func loadCatalogue() -> (events: [String: Event], loopFrames: [String: Int]) {
+        guard let url = Bundle.main.url(forResource: "sounds", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(SoundsFile.self, from: data) else {
+            return ([:], [:])
+        }
+        var result: [String: Event] = [:]
+        var loops: [String: Int] = [:]
+        for item in file.sounds {
+            var files = (item.variants ?? []).compactMap { variant -> String? in
+                guard let name = variant.m4a ?? variant.file else { return nil }
+                return AudioManager.baseName(name)
+            }
+            if files.isEmpty {
+                files = [AudioManager.baseName(item.m4a ?? item.file ?? item.name)]
+            }
+            result[item.name] = Event(
+                name: item.name,
+                files: files,
+                volume: Float(item.volume ?? 1),
+                seconds: item.seconds ?? 0,
+                group: item.group ?? "sfx"
+            )
+            if let frames = item.loopFrames {
+                loops[item.name] = frames
+            }
+        }
+        return (result, loops)
+    }
+
+    private static func baseName(_ file: String) -> String {
+        return (file as NSString).deletingPathExtension
+    }
+
+    /// A name the game asks for that was not prepared: load it as a plain file once.
+    private func lazyEvent(_ name: String) -> Event? {
+        guard fileURL(name) != nil else { return nil }
+        let event = Event(name: name, files: [name], volume: 1, seconds: 0, group: "sfx")
+        events[name] = event
+        loadPool(name)
+        return event
+    }
+
+    /// Random, never the same variant twice in a row.
+    private func pickVariant(for event: Event) -> Int {
+        let count = event.files.count
+        guard count > 1 else { return 0 }
+        let last = lastVariant[event.name]
+        var pick = Int.random(in: 0..<count)
+        if let last = last, pick == last {
+            pick = (pick + Int.random(in: 1..<count)) % count
+        }
+        lastVariant[event.name] = pick
+        return pick
+    }
+
+    // MARK: Effects
+
+    private func loadPool(_ file: String) {
+        guard pools[file] == nil, let url = fileURL(file) else { return }
+        var pool: [AVAudioPlayer] = []
+        for _ in 0..<playersPerFile {
+            if let player = try? AVAudioPlayer(contentsOf: url) {
+                player.prepareToPlay()
+                pool.append(player)
+            }
+        }
+        pools[file] = pool
+    }
+
+    private func playingCount(of event: Event) -> Int {
+        var count = 0
+        for file in event.files {
+            for player in pools[file] ?? [] where player.isPlaying {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    private func totalPlaying() -> Int {
+        var count = 0
+        for pool in pools.values {
+            for player in pool where player.isPlaying {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    private func stopAllEffects() {
+        pools.values.forEach { pool in pool.forEach { $0.stop() } }
+    }
+
+    // MARK: Music
+
+    private func loadMusic(_ name: String, loopFrames: Int?) {
+        guard musicBuffer == nil, let url = fileURL(name) else { return }
+        do {
+            let file = try AVAudioFile(forReading: url)
+            let frames = AVAudioFrameCount(file.length)
+            guard frames > 0,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return }
+            try file.read(into: buffer)
+            // sounds.json gives the exact loop length; a longer decode would leave a gap at the seam.
+            if let loopFrames = loopFrames, loopFrames > 0, buffer.frameLength > AVAudioFrameCount(loopFrames) {
+                buffer.frameLength = AVAudioFrameCount(loopFrames)
+            }
+            engine.attach(musicNode)
+            engine.connect(musicNode, to: engine.mainMixerNode, format: buffer.format)
+            musicBuffer = buffer
+            fadeGain = 0
+            applyMusicVolume()
+        } catch {
+            musicBuffer = nil
+        }
+    }
 
     private func activateSession() {
         let session = AVAudioSession.sharedInstance()
@@ -121,25 +368,73 @@ final class AudioManager {
     }
 
     private func updateMusic() {
-        guard let music = music else { return }
+        guard musicBuffer != nil else { return }
         let playerHasOwnMusic = AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
         if isMusicOn, !isSuspended, !playerHasOwnMusic {
-            if !music.isPlaying { music.play() }
+            startMusic()
         } else {
-            music.pause()
+            stopMusic()
         }
     }
 
-    private func loadPool(_ sound: SoundName) {
-        guard pools[sound] == nil, let url = fileURL(sound.file) else { return }
-        var pool: [AVAudioPlayer] = []
-        for _ in 0..<voicesPerSound {
-            if let player = try? AVAudioPlayer(contentsOf: url) {
-                player.prepareToPlay()
-                pool.append(player)
+    private func startMusic() {
+        guard let buffer = musicBuffer else { return }
+        if needsReschedule {
+            musicNode.stop()
+            isMusicScheduled = false
+            needsReschedule = false
+        }
+        if !engine.isRunning {
+            do {
+                engine.prepare()
+                try engine.start()
+            } catch {
+                return
             }
         }
-        pools[sound] = pool
+        if !isMusicScheduled {
+            musicNode.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+            isMusicScheduled = true
+        }
+        guard !musicNode.isPlaying else { return }
+        fadeTask?.cancel()
+        fadeGain = 0
+        applyMusicVolume()
+        musicNode.play()
+        fadeTask = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            _ = await self.glide(from: 0, to: 1, seconds: self.musicFadeInSeconds, update: { self.fadeGain = $0 })
+        }
+    }
+
+    private func stopMusic() {
+        fadeTask?.cancel()
+        fadeTask = nil
+        if musicNode.isPlaying {
+            musicNode.pause()
+        }
+        if engine.isRunning {
+            engine.pause()
+        }
+        fadeGain = 0
+        applyMusicVolume()
+    }
+
+    private func applyMusicVolume() {
+        musicNode.volume = max(0, min(1, musicVolume * fadeGain * duckGain))
+    }
+
+    /// Moves a gain in small steps. Returns false if the task was cancelled on the way.
+    private func glide(from start: Float, to end: Float, seconds: Double, update: (Float) -> Void) async -> Bool {
+        let steps = max(1, Int(seconds * 50))
+        let stepNanos = UInt64(max(0, seconds) / Double(steps) * 1_000_000_000)
+        for index in 1...steps {
+            try? await Task.sleep(nanoseconds: stepNanos)
+            if Task.isCancelled { return false }
+            update(start + (end - start) * Float(index) / Float(steps))
+            applyMusicVolume()
+        }
+        return true
     }
 
     private func fileURL(_ name: String) -> URL? {

@@ -83,9 +83,10 @@ final class GameServices: ObservableObject {
             return economy.grantPurchasedCoins(amount, transactionID: transactionID)
         }
 
-        // Stop loading forced ads as soon as the pass or Remove Ads is active, and start again if a pass ends.
-        store.$isPass.combineLatest(store.$hasRemoveAds)
-            .map { isPass, hasRemoveAds in !isPass && !hasRemoveAds }
+        // M5: no banner, interstitial or app-open ad is loaded while the pass or Remove Ads is active, nor before
+        // StoreKit has been asked once (the cached answer covers returning buyers). Loading starts again if a pass ends.
+        Publishers.CombineLatest3(store.$isPass, store.$hasRemoveAds, store.$hasCheckedEntitlements)
+            .map { isPass, hasRemoveAds, isChecked in isChecked && !isPass && !hasRemoveAds }
             .removeDuplicates()
             .sink { allowed in ads.setForcedAdsAllowed(allowed) }
             .store(in: &watchers)

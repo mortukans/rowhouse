@@ -61,7 +61,8 @@ final class CoreTests: XCTestCase {
     func testReplayPaysOnlyNewStars() {
         let save = SaveStore(folder: makeFolder())
         let economy = makeEconomy(save)
-        XCTAssertEqual(economy.recordJourneyWin(level: 1, stars: 2), 20)
+        // GAME-DESIGN.md section 8: a new level pays 20 + 5 per star.
+        XCTAssertEqual(economy.recordJourneyWin(level: 1, stars: 2), 30)
         XCTAssertEqual(economy.recordJourneyWin(level: 1, stars: 2), 0)
         XCTAssertEqual(economy.recordJourneyWin(level: 1, stars: 3), 5)
     }

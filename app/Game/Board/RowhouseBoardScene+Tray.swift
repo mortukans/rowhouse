@@ -99,20 +99,41 @@ extension RowhouseBoardScene {
         return CGPoint(x: 12 + slotSpan * (CGFloat(slot) + 0.5), y: trayFrame.maxY - (trayFrame.height - 8) / 2 - 1)
     }
 
-    func showTray(animated: Bool) {
-        for child in trayLayer.children where child !== trayPlate {
-            child.removeFromParent()
-        }
+    /// Shows the tray. A slot is only rebuilt when its piece changed (performance rule 4): after a normal drop the
+    /// other two slots stay as they are and at most get dimmer or brighter. `animated` is a new deal: all three arrive.
+    /// `force` redraws everything (start, undo, new layout).
+    func showTray(animated: Bool, force: Bool = false) {
         let occupied: [Int] = RowhouseEngine.light(state).occupied
+        let isNight: Bool = state.night != 0
+        let redrawAll: Bool = force || animated || isNight != trayNight || cell != trayCell
+        trayNight = isNight
+        trayCell = cell
         let calm: Bool = isCalm
         for slot in 0..<3 {
-            guard let piece = state.tray[slot] else { continue }
+            let current: RowhousePiece? = slot < state.tray.count ? state.tray[slot] : nil
+            var fits = true
+            if let shown = current {
+                fits = RowhouseEngine.anyFit(occupied, RowhouseEngine.shapes[shown.s])
+            }
+            let old: SKNode? = trayLayer.childNode(withName: "slot\(slot)")
+            if !redrawAll, current != nil, let old = old, trayShown[slot] == current {
+                if trayFits[slot] != fits {
+                    old.childNode(withName: "piece")?.alpha = fits ? 1 : 0.34
+                    trayFits[slot] = fits
+                }
+                continue
+            }
+            old?.removeFromParent()
+            trayShown[slot] = current
+            trayFits[slot] = fits
+            guard let piece = current else { continue }
             let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
             let holder = SKNode()
             holder.name = "slot\(slot)"
             holder.position = trayCentre(slot)
-            let node: SKNode = pieceNode(piece, size: traySize(shape), light: state.night != 0 ? 1 : 0)
-            node.alpha = RowhouseEngine.anyFit(occupied, shape) ? 1 : 0.34
+            let node: SKNode = pieceNode(piece, size: traySize(shape), light: isNight ? 1 : 0)
+            node.name = "piece"
+            node.alpha = fits ? 1 : 0.34
             if piece.c == RowhouseEngine.lamp {
                 let glow = SKSpriteNode(imageNamed: "fx_glow")
                 glow.size = CGSize(width: 92, height: 92)

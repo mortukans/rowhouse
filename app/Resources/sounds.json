@@ -1,0 +1,445 @@
+{
+ "game": "rowhouse",
+ "key": "E flat major",
+ "sample_rate": 44100,
+ "format": "WAV 16-bit, effects mono, music stereo, AAC copies in .m4a",
+ "note": "File named like the event equals variant 1. Loudness is already balanced inside each group; volume is the mix level on top.",
+ "sounds": [
+  {
+   "name": "button",
+   "file": "button.wav",
+   "m4a": "button.m4a",
+   "seconds": 0.226,
+   "peak_dbfs": -3.6,
+   "loudness_lufs_m": -20.0,
+   "group": "tick",
+   "when": "Any button touch-down, screen toggles",
+   "volume": 0.55,
+   "haptic": "UIImpactFeedbackGenerator(.light)",
+   "pick": "random, no repeat",
+   "variants": [
+    {
+     "file": "button_1.wav",
+     "m4a": "button_1.m4a",
+     "seconds": 0.226,
+     "peak_dbfs": -3.6,
+     "loudness_lufs_m": -20.0
+    },
+    {
+     "file": "button_2.wav",
+     "m4a": "button_2.m4a",
+     "seconds": 0.21,
+     "peak_dbfs": -3.5,
+     "loudness_lufs_m": -20.0
+    },
+    {
+     "file": "button_3.wav",
+     "m4a": "button_3.m4a",
+     "seconds": 0.216,
+     "peak_dbfs": -3.4,
+     "loudness_lufs_m": -20.0
+    }
+   ]
+  },
+  {
+   "name": "coin",
+   "file": "coin.wav",
+   "m4a": "coin.m4a",
+   "seconds": 0.461,
+   "peak_dbfs": -6.0,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Each coin that lands in the counter. Leave 60 ms between coins",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.light)",
+   "pick": "random, no repeat",
+   "variants": [
+    {
+     "file": "coin_1.wav",
+     "m4a": "coin_1.m4a",
+     "seconds": 0.461,
+     "peak_dbfs": -6.0,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "coin_2.wav",
+     "m4a": "coin_2.m4a",
+     "seconds": 0.461,
+     "peak_dbfs": -5.3,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "coin_3.wav",
+     "m4a": "coin_3.m4a",
+     "seconds": 0.454,
+     "peak_dbfs": -5.4,
+     "loudness_lufs_m": -17.0
+    }
+   ]
+  },
+  {
+   "name": "win",
+   "file": "win.wav",
+   "m4a": "win.m4a",
+   "seconds": 2.249,
+   "peak_dbfs": -4.1,
+   "loudness_lufs_m": -14.5,
+   "group": "sting",
+   "when": "Level complete, together with the first confetti burst. Duck music by 8 dB for its length",
+   "volume": 0.85,
+   "haptic": "UINotificationFeedbackGenerator(.success)"
+  },
+  {
+   "name": "fail",
+   "file": "fail.wav",
+   "m4a": "fail.m4a",
+   "seconds": 1.816,
+   "peak_dbfs": -4.9,
+   "loudness_lufs_m": -14.5,
+   "group": "sting",
+   "when": "Level lost, as the fail panel slides in. Duck music",
+   "volume": 0.85,
+   "haptic": "UINotificationFeedbackGenerator(.error)"
+  },
+  {
+   "name": "star1",
+   "file": "star1.wav",
+   "m4a": "star1.m4a",
+   "seconds": 1.121,
+   "peak_dbfs": -6.8,
+   "loudness_lufs_m": -16.0,
+   "group": "reward",
+   "when": "Star 1 lands on the win panel. Leave about 300 ms between stars",
+   "volume": 0.75,
+   "haptic": "UIImpactFeedbackGenerator(.light)"
+  },
+  {
+   "name": "star2",
+   "file": "star2.wav",
+   "m4a": "star2.m4a",
+   "seconds": 1.029,
+   "peak_dbfs": -6.4,
+   "loudness_lufs_m": -16.0,
+   "group": "reward",
+   "when": "Star 2 lands on the win panel. Leave about 300 ms between stars",
+   "volume": 0.75,
+   "haptic": "UIImpactFeedbackGenerator(.medium)"
+  },
+  {
+   "name": "star3",
+   "file": "star3.wav",
+   "m4a": "star3.m4a",
+   "seconds": 1.372,
+   "peak_dbfs": -6.6,
+   "loudness_lufs_m": -16.0,
+   "group": "reward",
+   "when": "Star 3 lands on the win panel. Leave about 300 ms between stars",
+   "volume": 0.75,
+   "haptic": "UIImpactFeedbackGenerator(.heavy)"
+  },
+  {
+   "name": "unlock",
+   "file": "unlock.wav",
+   "m4a": "unlock.m4a",
+   "seconds": 2.238,
+   "peak_dbfs": -7.0,
+   "loudness_lufs_m": -16.0,
+   "group": "reward",
+   "when": "New world, skin, character or collection item",
+   "volume": 0.75,
+   "haptic": "UINotificationFeedbackGenerator(.success)"
+  },
+  {
+   "name": "combo1",
+   "file": "combo1.wav",
+   "m4a": "combo1.m4a",
+   "seconds": 0.723,
+   "peak_dbfs": -7.5,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Combo step 1",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.light)"
+  },
+  {
+   "name": "combo2",
+   "file": "combo2.wav",
+   "m4a": "combo2.m4a",
+   "seconds": 0.851,
+   "peak_dbfs": -8.7,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Combo step 2",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.light)"
+  },
+  {
+   "name": "combo3",
+   "file": "combo3.wav",
+   "m4a": "combo3.m4a",
+   "seconds": 0.869,
+   "peak_dbfs": -7.6,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Combo step 3",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.medium)"
+  },
+  {
+   "name": "combo4",
+   "file": "combo4.wav",
+   "m4a": "combo4.m4a",
+   "seconds": 0.811,
+   "peak_dbfs": -6.5,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Combo step 4",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.medium)"
+  },
+  {
+   "name": "combo5",
+   "file": "combo5.wav",
+   "m4a": "combo5.m4a",
+   "seconds": 1.229,
+   "peak_dbfs": -9.0,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Combo step 5. Keep using this one for longer combos",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.rigid)"
+  },
+  {
+   "name": "hint",
+   "file": "hint.wav",
+   "m4a": "hint.m4a",
+   "seconds": 1.312,
+   "peak_dbfs": -7.0,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Hint appears and its highlight starts to pulse",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.soft)"
+  },
+  {
+   "name": "popup",
+   "file": "popup.wav",
+   "m4a": "popup.m4a",
+   "seconds": 0.6,
+   "peak_dbfs": -10.1,
+   "loudness_lufs_m": -20.0,
+   "group": "tick",
+   "when": "Any panel or sheet springs in",
+   "volume": 0.55,
+   "haptic": "UIImpactFeedbackGenerator(.soft)"
+  },
+  {
+   "name": "pick_up",
+   "file": "pick_up.wav",
+   "m4a": "pick_up.m4a",
+   "seconds": 0.175,
+   "peak_dbfs": -6.2,
+   "loudness_lufs_m": -20.0,
+   "group": "tick",
+   "when": "Piece is lifted from the tray",
+   "volume": 0.55,
+   "haptic": "UIImpactFeedbackGenerator(.light)",
+   "pick": "random, no repeat",
+   "variants": [
+    {
+     "file": "pick_up_1.wav",
+     "m4a": "pick_up_1.m4a",
+     "seconds": 0.175,
+     "peak_dbfs": -6.2,
+     "loudness_lufs_m": -20.0
+    },
+    {
+     "file": "pick_up_2.wav",
+     "m4a": "pick_up_2.m4a",
+     "seconds": 0.159,
+     "peak_dbfs": -6.2,
+     "loudness_lufs_m": -20.0
+    },
+    {
+     "file": "pick_up_3.wav",
+     "m4a": "pick_up_3.m4a",
+     "seconds": 0.175,
+     "peak_dbfs": -6.3,
+     "loudness_lufs_m": -20.0
+    }
+   ]
+  },
+  {
+   "name": "place",
+   "file": "place.wav",
+   "m4a": "place.m4a",
+   "seconds": 0.193,
+   "peak_dbfs": -3.2,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Piece snaps onto the board",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.medium)",
+   "pick": "random, no repeat",
+   "variants": [
+    {
+     "file": "place_1.wav",
+     "m4a": "place_1.m4a",
+     "seconds": 0.193,
+     "peak_dbfs": -3.2,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "place_2.wav",
+     "m4a": "place_2.m4a",
+     "seconds": 0.21,
+     "peak_dbfs": -3.0,
+     "loudness_lufs_m": -16.8
+    },
+    {
+     "file": "place_3.wav",
+     "m4a": "place_3.m4a",
+     "seconds": 0.239,
+     "peak_dbfs": -3.0,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "place_4.wav",
+     "m4a": "place_4.m4a",
+     "seconds": 0.187,
+     "peak_dbfs": -3.0,
+     "loudness_lufs_m": -18.0
+    }
+   ]
+  },
+  {
+   "name": "line_clear",
+   "file": "line_clear.wav",
+   "m4a": "line_clear.m4a",
+   "seconds": 1.397,
+   "peak_dbfs": -6.3,
+   "loudness_lufs_m": -16.0,
+   "group": "reward",
+   "when": "Row or column fills, windows light up one by one, 45 ms apart. Play comboN on top 200 ms later",
+   "volume": 0.75,
+   "haptic": "UIImpactFeedbackGenerator(.medium)"
+  },
+  {
+   "name": "street_party",
+   "file": "street_party.wav",
+   "m4a": "street_party.m4a",
+   "seconds": 2.745,
+   "peak_dbfs": -5.8,
+   "loudness_lufs_m": -14.5,
+   "group": "sting",
+   "when": "Cleared line is all one colour. Duck music",
+   "volume": 0.85,
+   "haptic": "UINotificationFeedbackGenerator(.success)"
+  },
+  {
+   "name": "night_falls",
+   "file": "night_falls.wav",
+   "m4a": "night_falls.m4a",
+   "seconds": 2.797,
+   "peak_dbfs": -7.4,
+   "loudness_lufs_m": -16.0,
+   "group": "reward",
+   "when": "Evening meter is full and the sky turns dark",
+   "volume": 0.75,
+   "haptic": "UIImpactFeedbackGenerator(.heavy)"
+  },
+  {
+   "name": "cat_meow",
+   "file": "cat_meow.wav",
+   "m4a": "cat_meow.m4a",
+   "seconds": 0.698,
+   "peak_dbfs": -9.7,
+   "loudness_lufs_m": -17.0,
+   "group": "voice",
+   "when": "A cat is rescued or tapped",
+   "volume": 0.65,
+   "haptic": "UIImpactFeedbackGenerator(.soft)",
+   "pick": "random, no repeat",
+   "variants": [
+    {
+     "file": "cat_meow_1.wav",
+     "m4a": "cat_meow_1.m4a",
+     "seconds": 0.698,
+     "peak_dbfs": -9.7,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "cat_meow_2.wav",
+     "m4a": "cat_meow_2.m4a",
+     "seconds": 0.478,
+     "peak_dbfs": -8.9,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "cat_meow_3.wav",
+     "m4a": "cat_meow_3.m4a",
+     "seconds": 0.775,
+     "peak_dbfs": -10.5,
+     "loudness_lufs_m": -17.0
+    }
+   ]
+  },
+  {
+   "name": "doorbell",
+   "file": "doorbell.wav",
+   "m4a": "doorbell.m4a",
+   "seconds": 1.424,
+   "peak_dbfs": -9.0,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Mail delivered, resident moves in",
+   "volume": 0.7,
+   "haptic": "UIImpactFeedbackGenerator(.light)"
+  },
+  {
+   "name": "no_fit",
+   "file": "no_fit.wav",
+   "m4a": "no_fit.m4a",
+   "seconds": 0.315,
+   "peak_dbfs": -3.0,
+   "loudness_lufs_m": -17.0,
+   "group": "sfx",
+   "when": "Piece is dropped where it cannot go and flies back",
+   "volume": 0.7,
+   "haptic": "UINotificationFeedbackGenerator(.warning)",
+   "pick": "random, no repeat",
+   "variants": [
+    {
+     "file": "no_fit_1.wav",
+     "m4a": "no_fit_1.m4a",
+     "seconds": 0.315,
+     "peak_dbfs": -3.0,
+     "loudness_lufs_m": -17.0
+    },
+    {
+     "file": "no_fit_2.wav",
+     "m4a": "no_fit_2.m4a",
+     "seconds": 0.327,
+     "peak_dbfs": -3.3,
+     "loudness_lufs_m": -17.0
+    }
+   ]
+  },
+  {
+   "name": "music_loop",
+   "file": "music_loop.wav",
+   "m4a": "music_loop.m4a",
+   "seconds": 68.569,
+   "peak_dbfs": -3.9,
+   "loudness_lufs_i": -18.0,
+   "group": "music",
+   "when": "Loops under home, map and play. Fade in over 600 ms. Duck by 8 dB for win, fail and other stings",
+   "volume": 0.4,
+   "haptic": "none",
+   "bpm": 70,
+   "beats_per_bar": 4,
+   "key": "E flat major",
+   "loop_frames": 3023872
+  }
+ ]
+}

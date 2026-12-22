@@ -1,5 +1,6 @@
 import SpriteKit
 import SwiftUI
+import UIKit
 
 /// A picture that leaves the board for its counter: cat, lantern, letter, snow or coin.
 struct BoardFlight: Identifiable, Equatable {
@@ -48,6 +49,15 @@ final class RowhouseBoardModel: ObservableObject {
     @Published private(set) var inFlight: [String: Int] = [:]
     /// Goes up when an icon arrives, so the counter bumps.
     @Published private(set) var bumps: [String: Int] = [:]
+    /// What VoiceOver reads and the places it offers. Filled only while VoiceOver runs.
+    @Published private(set) var access = BoardAccessInfo()
+    /// The three tray slots in the SpriteView's own coordinates, for the VoiceOver elements.
+    @Published private(set) var slotFrames: [CGRect] = []
+    /// Goes up when the shell added a helper (ad or coins), so the helper bar redraws its counts.
+    @Published private(set) var helperTick = 0
+
+    /// The board that last took the helper bridge, so an old board leaving cannot unhook a new one.
+    private static var bridgeOwner: ObjectIdentifier?
 
     private let session: PlaySession
     private weak var services: GameServices?
@@ -59,6 +69,10 @@ final class RowhouseBoardModel: ObservableObject {
     private var signTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var buntingTask: Task<Void, Never>?
+    private var accessTask: Task<Void, Never>?
+    /// The attempt this journey board was dealt with, and whether it has been counted in RowhouseProgress.attempts.
+    private var attempt = 0
+    private var isAttemptCounted = true
 
     init(session: PlaySession) {
         self.session = session
@@ -89,8 +103,24 @@ final class RowhouseBoardModel: ObservableObject {
             classic.world = services.save.data.endlessRunsFinished % 6 + 1
             level = classic
         }
-        let attempt = session.mode == .journey ? (progress.attempts[session.level] ?? 0) : 0
-        show(level, state: savedState() ?? RowhouseEngine.newGame(level, attempt: attempt))
+        if let saved = savedState() {
+            // Same board, same tray, same random number: its attempt was counted when it was first played.
+            show(level, state: saved)
+            return
+        }
+        // A new game uses the next attempt, so a retry (after a loss, or Start again from pause, which drops the
+        // open game) deals new pieces on the same board. The attempt counts once the first piece is down.
+        attempt = session.mode == .journey ? (progress.attempts[session.level] ?? 0) : 0
+        isAttemptCounted = session.mode != .journey
+        show(level, state: RowhouseEngine.newGame(level, attempt: attempt))
+    }
+
+    private func countAttempt() {
+        guard !isAttemptCounted else { return }
+        isAttemptCounted = true
+        var copy = progress
+        copy.attempts[session.level] = attempt + 1
+        progress = copy
     }
 
     private func giveStartHelpers() {
@@ -106,19 +136,31 @@ final class RowhouseBoardModel: ObservableObject {
         return open.state
     }
 
+    /// Called when the app leaves the front, when the board pauses and when the screen closes.
+    /// A game that has not started yet or is over leaves no open game.
     func saveOpenGame() {
         guard let state = scene?.state else { return }
-        progress.openGame = state.over == 0 && state.pieces > 0
-            ? RowhouseProgress.OpenGame(
+        var copy = progress
+        if state.over == 0 && state.pieces > 0 {
+            copy.openGame = RowhouseProgress.OpenGame(
                 mode: session.mode.rawValue, level: session.level, day: day, seed: session.seed, state: state)
-            : nil
+        } else if copy.openGame?.mode == session.mode.rawValue && copy.openGame?.level == session.level {
+            // Only this game's own entry is dropped; an open game of another mode stays.
+            copy.openGame = nil
+        }
+        if copy != progress { progress = copy }
+    }
+
+    /// App goes to the background: save now and write the file at once, in case iOS ends the app.
+    func saveForBackground() {
+        saveOpenGame()
+        services?.save.flush()
     }
 
     private func show(_ level: RowhouseLevel, state: RowhouseState) {
         let scene = RowhouseBoardScene(level: level, state: state)
         scene.liftsHigh = progress.liftsHigh
-        let skin = services?.save.data.selectedSkin ?? ""
-        scene.skin = skin.isEmpty ? "candle" : skin
+        scene.skin = windowLight()
         world = level.world
         par = level.par
         isHard = level.tag == "hard" || level.tag == "landmark"
@@ -128,7 +170,7 @@ final class RowhouseBoardModel: ObservableObject {
         case .endless: title = "Classic"                            // home.classic
         }
         best = services?.save.data.bestScores[session.mode.rawValue] ?? 0
-        scene.onSound = { [weak self] name in self?.services?.audio.play(SoundName(name)) }
+        scene.onSound = { [weak self] name in self?.play(name) }
         scene.onHaptic = { [weak self] kind in self?.vibrate(kind) }
         scene.onState = { [weak self] state in self?.read(state) }
         scene.onMove = { [weak self] events in self?.moved(events) }
@@ -136,8 +178,33 @@ final class RowhouseBoardModel: ObservableObject {
         scene.onEnd = { [weak self] state in self?.ended(state, level: level) }
         scene.onFly = { [weak self] picture, goal, point in self?.fly(picture, goal: goal, from: point) }
         scene.onCraneUsed = { [weak self] in self?.craneUsed() }
+        // Layout runs while SwiftUI presents the scene: publish a moment later, not inside that update.
+        scene.onLayout = { [weak self] (frames: [CGRect]) in
+            guard let model = self else { return }
+            Task { @MainActor in model.slotFrames = frames }
+        }
         self.scene = scene
         read(state)
+    }
+
+    /// "Try once" first (memory only, one Classic game), then the saved light. A pass light falls back to Candle
+    /// when the pass has ended, as on the street.
+    private func windowLight() -> String {
+        if let lent = RowhouseTrySkin.current, !lent.isEmpty { return lent }
+        let saved: String = services?.save.data.selectedSkin ?? ""
+        guard let chosen = RHSkin(rawValue: saved) else { return RHSkin.candle.rawValue }
+        if chosen.isPassOnly && !(services?.store.isPass ?? false) { return RHSkin.candle.rawValue }
+        return chosen.rawValue
+    }
+
+    /// Sound and the haptic of GAME-DESIGN.md section 10 for the sounds that have no haptic of their own in the scene.
+    private func play(_ name: String) {
+        services?.audio.play(SoundName(name))
+        switch name {
+        case "doorbell": services?.haptics.tap()
+        case "hint", "unlock": services?.haptics.tick()
+        default: break
+        }
     }
 
     private func read(_ state: RowhouseState) {
@@ -147,8 +214,8 @@ final class RowhouseBoardModel: ObservableObject {
         isCraneOn = scene?.isPickingForCrane ?? false
         let isTight = state.tight != 0 || RowhouseEngine.fill(of: state) > 0.7
         if mood != "happy" { mood = isTight ? "worried" : "idle" }
-        let free = state.col.filter { $0 == RowhouseEngine.empty }.count
-        boardDescription = "Board, \(free) of 64 places free"
+        boardDescription = BoardAccessText.summary(state)
+        refreshAccess(state)
         // ui.js hudUpdate: three stars under par[0] houses, two under par[1]; the number is houses left for this star.
         if par.count >= 2 {
             let placed = state.pieces
@@ -172,7 +239,12 @@ final class RowhouseBoardModel: ObservableObject {
     }
 
     private func moved(_ events: RowhouseEvents) {
+        countAttempt()
+        if let state = scene?.state { fillStats(state) }
         session.reportMove()
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: BoardAccessText.moved(events))
+        }
         guard !events.cleared.isEmpty || !events.melted.isEmpty else { return }
         if !events.parties.isEmpty {
             services?.economy.addCoins(RowhouseRules.coinsPerParty * events.parties.count, source: "street_party")
@@ -191,10 +263,13 @@ final class RowhouseBoardModel: ObservableObject {
     }
 
     private func ended(_ state: RowhouseState, level: RowhouseLevel) {
+        countAttempt()
+        fillStats(state)
         var copy = progress
         copy.openGame = nil
-        if session.mode == .journey {
-            copy.attempts[session.level] = state.over == 2 ? 0 : (copy.attempts[session.level] ?? 0) + 1
+        if session.mode == .journey && state.over == 2 {
+            // A win starts the count again. A loss was already counted when the game began.
+            copy.attempts[session.level] = 0
         }
         progress = copy
         if state.over == 2 {
@@ -206,7 +281,31 @@ final class RowhouseBoardModel: ObservableObject {
         // Coins for the Daily Block (dailyCoins) and for Classic (classicCoins) belong in AppShell.finishWin and finishFail.
     }
 
+    /// The facts the result screens show, filled before the end is reported (RowhousePlayStats).
+    private func fillStats(_ state: RowhouseState) {
+        RowhousePlayStats.linesLit = state.lines
+        RowhousePlayStats.housesPlaced = state.pieces
+        RowhousePlayStats.goalsLeft = state.goals
+    }
+
     // MARK: Helpers
+
+    /// While this board is on screen, the shell tells it when a helper was added after the helper sheet.
+    func attachBridge() {
+        RowhouseBoardModel.bridgeOwner = ObjectIdentifier(self)
+        RowhousePlayBridge.onHelperGranted = { [weak self] key in self?.helperGranted(key) }
+    }
+
+    func detachBridge() {
+        guard RowhouseBoardModel.bridgeOwner == ObjectIdentifier(self) else { return }
+        RowhouseBoardModel.bridgeOwner = nil
+        RowhousePlayBridge.onHelperGranted = nil
+    }
+
+    private func helperGranted(_ key: String) {
+        helperTick += 1
+        services?.haptics.tick()
+    }
 
     func toggleCrane() {
         guard let scene = scene else { return }
@@ -244,7 +343,10 @@ final class RowhouseBoardModel: ObservableObject {
                 self.inFlight[goal] = max(0, (self.inFlight[goal] ?? 1) - 1)
             }
             self.bumps[target, default: 0] += 1
-            if isCoin { self.services?.audio.play(SoundName("coin")) }
+            if isCoin {
+                self.services?.audio.play(SoundName("coin"))
+                self.services?.haptics.tick()
+            }
         }
     }
 
@@ -327,6 +429,41 @@ final class RowhouseBoardModel: ObservableObject {
                     haptics.boom(strength: level)
                 }
             }
+        }
+    }
+
+    // MARK: VoiceOver
+
+    /// Board and tray words now; the planner's best moves follow from a background task. Only while VoiceOver runs.
+    func refreshAccess(_ state: RowhouseState) {
+        accessTask?.cancel()
+        guard UIAccessibility.isVoiceOverRunning else {
+            if access != BoardAccessInfo() { access = BoardAccessInfo() }
+            return
+        }
+        access = BoardAccessText.info(state, best: [])
+        guard state.over == 0 else { return }
+        let current: RowhouseState = state
+        accessTask = Task { [weak self] in
+            let plan: [RowhousePlanner.Move]? = await Task.detached(priority: .userInitiated) {
+                RowhousePlanner.plan(current, width: 14)
+            }.value
+            guard !Task.isCancelled, let self = self, self.scene?.state == current else { return }
+            self.access = BoardAccessText.info(current, best: plan ?? [])
+        }
+    }
+
+    /// VoiceOver switched on or off while playing.
+    func voiceOverChanged() {
+        guard let state = scene?.state else { return }
+        refreshAccess(state)
+    }
+
+    /// A VoiceOver custom action.
+    func place(_ place: BoardPlace) {
+        guard let scene = scene else { return }
+        if !scene.placeFromTray(slot: place.slot, row: place.row, column: place.column) {
+            UIAccessibility.post(notification: .announcement, argument: "That place is not free")
         }
     }
 

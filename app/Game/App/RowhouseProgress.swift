@@ -6,7 +6,7 @@ struct RowhouseProgress: Codable, Equatable {
     static let key = "rowhouse"
 
     var gotStartHelpers = false
-    /// Losses per level since its last win. Attempt n deals new pieces on the same board.
+    /// Games started per level since its last win. Attempt n deals new pieces on the same board.
     var attempts: [Int: Int] = [:]
     /// Keys of the "Something new" cards that were shown.
     var seenTwists: [String] = []
@@ -15,6 +15,12 @@ struct RowhouseProgress: Codable, Equatable {
     var catsHome = 0
     /// The board the player left in the middle.
     var openGame: OpenGame?
+    /// The three onboarding boards were played (or the player already had progress before onboarding existed).
+    var onboardingDone = false
+
+    enum CodingKeys: String, CodingKey {
+        case gotStartHelpers, attempts, seenTwists, liftsHigh, parties, catsHome, openGame, onboardingDone
+    }
 
     struct OpenGame: Codable, Equatable {
         /// GameMode.rawValue: journey, daily or endless.
@@ -24,6 +30,24 @@ struct RowhouseProgress: Codable, Equatable {
         var day: Int
         var seed: UInt32
         var state: RowhouseState
+    }
+}
+
+/// Every key is optional when reading, so a save written by an older build (without a newer key) still loads
+/// instead of falling back to a blank RowhouseProgress. In an extension, so `RowhouseProgress()` keeps working.
+extension RowhouseProgress {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        gotStartHelpers = try values.decodeIfPresent(Bool.self, forKey: .gotStartHelpers) ?? false
+        attempts = try values.decodeIfPresent([Int: Int].self, forKey: .attempts) ?? [:]
+        seenTwists = try values.decodeIfPresent([String].self, forKey: .seenTwists) ?? []
+        liftsHigh = try values.decodeIfPresent(Bool.self, forKey: .liftsHigh) ?? true
+        parties = try values.decodeIfPresent(Int.self, forKey: .parties) ?? 0
+        catsHome = try values.decodeIfPresent(Int.self, forKey: .catsHome) ?? 0
+        // A broken open game must not cost the rest of the progress.
+        openGame = try? values.decodeIfPresent(OpenGame.self, forKey: .openGame)
+        onboardingDone = try values.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? false
     }
 }
 

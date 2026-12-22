@@ -349,7 +349,8 @@ extension RowhouseBoardScene {
     // MARK: The end
 
     /// Won: tell the outside after the last animation. Lost: the windows go dark from the top street down,
-    /// 70 ms per row, then the fail sound and the offer.
+    /// 70 ms per row, then the offer. The fail sound belongs to the play screen (sounds.json: "as the fail panel
+    /// slides in"), so it is not played here too.
     func finishIfOver(after delay: TimeInterval) {
         guard state.over != 0 else { return }
         if state.over == 2 {
@@ -364,8 +365,7 @@ extension RowhouseBoardScene {
             run(.wait(forDuration: wait)) { [weak self] in self?.houses[index]?.goDark() }
         }
         run(.sequence([
-            .wait(forDuration: delay), .run { [weak self] in self?.onSound?("fail") },
-            .wait(forDuration: 1), .run { [weak self] in
+            .wait(forDuration: delay + 1), .run { [weak self] in
                 guard let self = self else { return }
                 self.onEnd?(self.state)
             }

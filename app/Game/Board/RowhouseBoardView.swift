@@ -1,5 +1,7 @@
+import Combine
 import SpriteKit
 import SwiftUI
+import UIKit
 
 /// Goals or score, Mayor Mittens, the board, and the four helpers. This is what AppShell puts in the middle of the play screen.
 /// Layout from the top (SCREENS.md "Layout of the play screen"): 66 top bar, bulbs 24 + board + tray (the scene),
@@ -9,6 +11,7 @@ struct RowhouseBoardView: View {
     @EnvironmentObject private var economy: Economy
     @EnvironmentObject private var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var session: PlaySession
     @StateObject private var model: RowhouseBoardModel
     private let isPaused: Bool
@@ -29,7 +32,7 @@ struct RowhouseBoardView: View {
             board
             BoardHelperBar(
                 undo: count("undo"), hint: count("hint"), crane: count("crane"), van: count("van"),
-                isCraneOn: model.isCraneOn, action: use)
+                isCraneOn: model.isCraneOn, refresh: model.helperTick, action: use)
                 .padding(.horizontal, 12)
                 .frame(height: 44)
                 .padding(.bottom, 12) // at least 12 points to the banner
@@ -39,8 +42,22 @@ struct RowhouseBoardView: View {
         .background(background)
         .task { await model.load(services: services) }
         .onChange(of: session.revives) { _, _ in model.scene?.revive() }
-        .onDisappear { model.saveOpenGame() }
+        .onAppear { model.attachBridge() }
+        .onDisappear {
+            model.saveOpenGame()
+            model.detachBridge()
+        }
         .onChange(of: isPaused) { _, paused in if paused { model.saveOpenGame() } }
+        // Kill safety (M4): the open game is on disk before iOS may end the app.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            model.saveOpenGame()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            model.saveForBackground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+            model.voiceOverChanged()
+        }
     }
 
     private func setTarget(_ key: String, _ rect: CGRect) {
@@ -64,7 +81,14 @@ struct RowhouseBoardView: View {
                 .overlay { sign }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(model.boardDescription)
-            // M6: VoiceOver actions "Place at row, column" for each tray slot, GAME-DESIGN.md section 12.
+                .accessibilityValue(model.access.streets)
+                .accessibilityActions {
+                    // The planner's best three first; every place is on the tray slots below.
+                    ForEach(model.access.best) { (place: BoardPlace) in
+                        Button(place.name) { model.place(place) }
+                    }
+                }
+                .overlay { BoardAccessTray(model: model) }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -89,7 +113,7 @@ struct RowhouseBoardView: View {
                 VStack(spacing: 6) {
                     StreetSign(shown.title, color: shown.isParty ? .red : .blue, size: 38)
                     Text(shown.subtitle)
-                        .font(RH.font(21, .heavy))
+                        .font(RH.font(21 * BoardType.scale(typeSize), .heavy))
                         .foregroundStyle(Color.white)
                         .shadow(color: RH.bg.opacity(0.9), radius: 0, x: 0, y: 2)
                         .shadow(color: RH.bg.opacity(0.6), radius: 4, x: 0, y: 0)
@@ -110,7 +134,7 @@ struct RowhouseBoardView: View {
         ZStack {
             if let text = model.toast {
                 Text(text)
-                    .font(RH.font(16, .bold))
+                    .font(RH.font(16 * BoardType.scale(typeSize), .bold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 9)
@@ -136,10 +160,12 @@ struct RowhouseBoardView: View {
         // The second tap of a double tap on Next must not spend a helper.
         guard Date().timeIntervalSince(session.startedAt) > 0.3 else { return }
         services.audio.play(SoundName("button"))
+        services.haptics.tick()
         guard count(id) > 0 else {
-            // M4: the helper sheet (HelperSheet: watch an ad for 1, or coins), see boost() in ui.js.
-            // Ad: `await services.watchRewarded(id == "hint" ? .hint : .booster)`, then economy.addBooster(id).
-            // Coins: `if economy.spendCoins(RowhouseRules.prices[id] ?? 0, item: id) { economy.addBooster(id) }`.
+            // M4: the play screen shows the helper sheet (an ad for 1, or coins) and calls back through
+            // RowhousePlayBridge.granted, which bumps model.helperTick so the counts redraw.
+            if model.isCraneOn { model.toggleCrane() }
+            RowhousePlayBridge.helperEmpty(id)
             return
         }
         let level = session.level

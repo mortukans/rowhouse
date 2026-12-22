@@ -8,7 +8,9 @@ import SwiftUI
 /// - the revive offer has a second way, 100 coins, and comes once per game in every mode (M4);
 /// - finishFail skips director.levelEnded when the game was revived (session.revives > 0) (M5);
 /// - Classic pays RowhouseRules.classicCoins at game over, the Daily Block pays RowhouseRules.dailyCoins once a day (M4);
-/// - "Something new" cards at the twist levels, once per key.
+/// - "Something new" cards at the twist levels, once per key;
+/// - an empty helper opens HelperSheet ("Watch an ad for 1" / "Buy 1"), through RowhousePlayBridge (M4);
+/// - "Start again" from pause is its own route (`restart`): the shell counts the attempt and deals anew.
 struct RowhousePlayScreen<Board: View>: View {
     struct EndInfo: Equatable {
         var didWin: Bool
@@ -19,12 +21,17 @@ struct RowhousePlayScreen<Board: View>: View {
         var isNewBest: Bool = false
         var parties: Int = 0
         var unlock: WinUnlock? = nil
+        /// RowhousePlayStats at the moment the game ended.
+        var housesPlaced: Int = 0
+        var linesLit: Int = 0
     }
 
     private enum Overlay: Equatable {
         case none
         case paused
         case twist(String)
+        /// A helper with 0 left was tapped. The save key: "undo", "hint", "crane", "van".
+        case helper(String)
         case reviveOffer
         case reminder(EndInfo)
         case result(EndInfo)
@@ -49,19 +56,25 @@ struct RowhousePlayScreen<Board: View>: View {
     private let board: (PlaySession, Bool) -> Board
     private let next: () -> Void
     private let retry: () -> Void
+    private let restart: () -> Void
     private let goHome: () -> Void
 
+    /// - Parameters:
+    ///   - retry: "Try again" after a lost level. The board has already counted the attempt.
+    ///   - restart: "Start again" from pause. The game was not finished, so the shell counts the attempt.
     init(
         session: PlaySession,
         board: @escaping (PlaySession, Bool) -> Board,
         next: @escaping () -> Void,
         retry: @escaping () -> Void,
+        restart: @escaping () -> Void,
         goHome: @escaping () -> Void
     ) {
         _session = ObservedObject(wrappedValue: session)
         self.board = board
         self.next = next
         self.retry = retry
+        self.restart = restart
         self.goHome = goHome
     }
 
@@ -98,6 +111,7 @@ struct RowhousePlayScreen<Board: View>: View {
             }
         }
         .onAppear(perform: begin)
+        .onDisappear(perform: end)
         .onChange(of: session.report) { _, report in
             guard let report = report else { return }
             Task { await handle(report) }
@@ -128,12 +142,15 @@ struct RowhousePlayScreen<Board: View>: View {
                 sound: setting(\.soundOn),
                 music: setting(\.musicOn),
                 vibration: setting(\.hapticsOn),
+                // Leaving pause never shows an ad (money rules): these only change the route.
                 onResume: { overlay = .none },
-                onRestart: { retry() },
+                onRestart: { restart() },
                 onHome: { goHome() }
             )
         case .twist(let key):
             twistCard(key)
+        case .helper(let key):
+            helperSheet(key)
         case .reviveOffer:
             reviveSheet
         case .reminder(let info):
@@ -158,6 +175,24 @@ struct RowhousePlayScreen<Board: View>: View {
     private func twistCard(_ key: String) -> some View {
         if let card = TwistCardSheet(twist: key, colour: twistColour, onGotIt: { closeTwist(key) }) {
             card
+        } else {
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func helperSheet(_ key: String) -> some View {
+        if let kind = HelperKind(rawValue: key) {
+            let price = helperPrice(kind)
+            HelperSheet(
+                kind: kind,
+                price: price,
+                canAfford: economy.canAfford(price),
+                adAvailable: canWatchRewarded,
+                onWatchAd: { Task { await watchHelperAd(kind) } },
+                onBuy: { buyHelper(kind) },
+                onClose: { closeHelper() }
+            )
         } else {
             EmptyView()
         }
@@ -199,7 +234,7 @@ struct RowhousePlayScreen<Board: View>: View {
                 world: world,
                 stars: info.stars,
                 houseTiles: houseTiles,
-                housesPlaced: RowhousePlayStats.housesPlaced,
+                housesPlaced: info.housesPlaced,
                 coins: didDouble ? info.coins * 2 : info.coins,
                 isHard: session.mode == .journey && RowhouseLevelBook.isHard(session.level),
                 unlock: info.unlock,
@@ -212,7 +247,7 @@ struct RowhousePlayScreen<Board: View>: View {
                 score: info.score,
                 best: info.best,
                 isNewBest: info.isNewBest,
-                linesLit: RowhousePlayStats.linesLit,
+                linesLit: info.linesLit,
                 streetParties: info.parties,
                 bonusCoins: info.coins,
                 canDouble: canDouble(info.coins),
@@ -227,11 +262,16 @@ struct RowhousePlayScreen<Board: View>: View {
     }
 
     private func canDouble(_ coins: Int) -> Bool {
-        return coins > 0 && !didDouble && director.isRewardedReady && services.config.values.ads.rewardedEnabled
+        return coins > 0 && !didDouble && canWatchRewarded
+    }
+
+    /// A rewarded button is only shown when an ad can really come; otherwise the sheet says so in one line.
+    private var canWatchRewarded: Bool {
+        return services.config.values.ads.rewardedEnabled && director.isRewardedReady
     }
 
     private var canWatchReviveAd: Bool {
-        guard services.config.values.ads.rewardedEnabled, director.isRewardedReady else { return false }
+        guard canWatchRewarded else { return false }
         if session.mode == .endless {
             return director.canOfferEndlessContinue(usedThisRun: session.revives)
         }
@@ -300,7 +340,70 @@ struct RowhousePlayScreen<Board: View>: View {
         services.analytics.log(.levelStarted(mode: session.mode.rawValue, level: session.level))
         RowhousePlayStats.reset()
         partiesAtStart = progress.parties
+        RowhousePlayBridge.attach(owner: ObjectIdentifier(session)) { key in
+            helperEmpty(key)
+        }
         scheduleTwistIfDue()
+    }
+
+    private func end() {
+        RowhousePlayBridge.detach(owner: ObjectIdentifier(session))
+    }
+
+    // MARK: Helpers (18_helper_sheet)
+
+    private func helperPrice(_ kind: HelperKind) -> Int {
+        return RowhouseRules.prices[kind.rawValue] ?? kind.defaultPrice
+    }
+
+    private func helperPlacement(_ kind: HelperKind) -> RewardedPlacement {
+        return kind == .hint ? .hint : .booster
+    }
+
+    /// The board asks for more of a helper the player has none of. The board pauses while the sheet is up.
+    private func helperEmpty(_ key: String) {
+        guard overlay == .none, session.report == nil, !isBusy,
+              let kind = HelperKind(rawValue: key) else { return }
+        if canWatchRewarded {
+            services.analytics.log(.rewardedOffered(placement: helperPlacement(kind).rawValue))
+        }
+        overlay = .helper(kind.rawValue)
+    }
+
+    private func closeHelper() {
+        guard !isBusy, case .helper = overlay else { return }
+        overlay = .none
+    }
+
+    private func watchHelperAd(_ kind: HelperKind) async {
+        guard !isBusy, overlay == .helper(kind.rawValue) else { return }
+        isBusy = true
+        defer { isBusy = false }
+        switch await services.watchRewarded(helperPlacement(kind)) {
+        case .earned:
+            grantHelper(kind)
+        case .closedEarly:
+            show("The ad was closed early, so there is no reward.")
+        case .notAvailable:
+            show("No ad is available right now.")
+        }
+    }
+
+    private func buyHelper(_ kind: HelperKind) {
+        guard !isBusy, overlay == .helper(kind.rawValue) else { return }
+        guard economy.spendCoins(helperPrice(kind), item: kind.rawValue) else {
+            show("Not enough coins.")
+            return
+        }
+        services.audio.play(.coin)
+        grantHelper(kind)
+    }
+
+    private func grantHelper(_ kind: HelperKind) {
+        economy.addBooster(kind.rawValue)
+        note = nil
+        if overlay == .helper(kind.rawValue) { overlay = .none }
+        RowhousePlayBridge.granted(kind.rawValue)
     }
 
     private func scheduleTwistIfDue() {
@@ -380,7 +483,9 @@ struct RowhousePlayScreen<Board: View>: View {
         let sawAd = await director.levelEnded(.levelWon, level: session.journeyLevel)
         await services.askConsentIfDue(currentLevel: session.journeyLevel)
 
-        let info = EndInfo(didWin: true, stars: stars, coins: coins, score: score, unlock: unlock)
+        var info = EndInfo(didWin: true, stars: stars, coins: coins, score: score, unlock: unlock)
+        info.housesPlaced = RowhousePlayStats.housesPlaced
+        info.linesLit = RowhousePlayStats.linesLit
         if session.mode == .daily, services.notifications.shouldOfferReminder() {
             overlay = .reminder(info)
         } else {
@@ -405,6 +510,8 @@ struct RowhousePlayScreen<Board: View>: View {
         services.analytics.log(.levelFailed(
             mode: session.mode.rawValue, level: session.level, seconds: session.secondsPlayed))
         var info = EndInfo(didWin: false, stars: 0, coins: 0, score: score)
+        info.housesPlaced = RowhousePlayStats.housesPlaced
+        info.linesLit = RowhousePlayStats.linesLit
         if session.mode == .endless {
             let isBest = economy.recordEndlessRun(mode: session.mode.rawValue, score: score)
             let coins = RowhouseRules.classicCoins(score: score)

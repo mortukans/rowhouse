@@ -10,6 +10,16 @@ struct BoardTopBar: View {
     @ObservedObject var model: RowhouseBoardModel
     let isClassic: Bool
     let onTarget: (String, CGRect) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(model: RowhouseBoardModel, isClassic: Bool, onTarget: @escaping (String, CGRect) -> Void) {
+        _model = ObservedObject(wrappedValue: model)
+        self.isClassic = isClassic
+        self.onTarget = onTarget
+    }
+
+    /// Dynamic Type, at most 130% on the play screen.
+    private var big: CGFloat { return BoardType.scale(typeSize) }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
@@ -47,7 +57,7 @@ struct BoardTopBar: View {
         .frame(height: 50)
         .rhCard(radius: 20)
         .overlay(alignment: .topLeading) {
-            StreetSign(model.title, color: model.isHard ? .red : .blue, size: 16)
+            StreetSign(model.title, color: model.isHard ? .red : .blue, size: 16 * big)
                 .fixedSize()
                 .offset(x: 10, y: -15)
         }
@@ -78,6 +88,7 @@ struct BoardTopBar: View {
     private func goalView(_ goal: RowhouseGoal) -> some View {
         let left: Int = model.left(goal)
         let key: String = RowhouseBoardModel.goalKey(goal)
+        let spoken: String = goalName(goal) + ", \(left) to go"
         return HStack(spacing: 5) {
             goalIcon(goal)
                 .frame(width: 34, height: 34)
@@ -88,9 +99,11 @@ struct BoardTopBar: View {
                 }
             if left > 0 {
                 Text("\(left)")
-                    .font(RH.font(26, .heavy))
+                    .font(RH.font(26 * big, .heavy))
                     .foregroundStyle(RH.ink)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             } else {
                 RHIcon("ic_done", fallback: "checkmark.circle.fill")
                     .foregroundStyle(RH.success)
@@ -99,7 +112,21 @@ struct BoardTopBar: View {
         }
         .modifier(BoardBump(trigger: model.bumps[goal.t] ?? 0))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(goal.t), \(left) to go")
+        .accessibilityLabel(spoken)
+    }
+
+    /// Goal words for VoiceOver.
+    private func goalName(_ goal: RowhouseGoal) -> String {
+        switch goal.t {
+        case "line": return "Lines"
+        case "cat": return "Cats"
+        case "lantern": return "Lanterns"
+        case "mail": return "Letters"
+        case "snow": return "Snow"
+        case "party": return "Street Parties"
+        case "colour": return BoardAccessText.colourName(goal.k) + " houses"
+        default: return goal.t
+        }
     }
 
     @ViewBuilder
@@ -124,14 +151,14 @@ struct BoardTopBar: View {
             }
             if model.starsLeft > 0 {
                 Text("\(model.starsLeft)")
-                    .font(RH.font(16, .heavy))
+                    .font(RH.font(16 * big, .heavy))
                     .foregroundStyle(Color.white)
                     .monospacedDigit()
                     .padding(.leading, 4)
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 28)
+        .frame(minHeight: 28)
         .background(Capsule().fill(RH.bg))
         .overlay(Capsule().strokeBorder(RH.creamDeep.opacity(0.55), lineWidth: 2))
         .accessibilityElement(children: .ignore)
@@ -143,7 +170,7 @@ struct BoardTopBar: View {
     private var classicContent: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(BoardWords.number(model.score))
-                .font(RH.font(38, .heavy))
+                .font(RH.font(38 * big, .heavy))
                 .foregroundStyle(RH.ink)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -152,7 +179,7 @@ struct BoardTopBar: View {
                 .animation(.easeOut(duration: 0.42), value: model.score)
             if model.isNight {
                 Text("x2")
-                    .font(RH.font(17, .heavy))
+                    .font(RH.font(17 * big, .heavy))
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 7)
                     .background(Capsule().fill(RH.sign(.blue).top))
@@ -166,11 +193,11 @@ struct BoardTopBar: View {
     /// "Best 12,430" on a brown tag.
     private var bestTag: some View {
         Text("Best \(BoardWords.number(max(model.best, model.score)))") // play.best
-            .font(RH.font(16, .heavy))
+            .font(RH.font(16 * big, .heavy))
             .foregroundStyle(Color.white)
             .lineLimit(1)
             .padding(.horizontal, 12)
-            .frame(height: 28)
+            .frame(minHeight: 28)
             .background(Capsule().fill(RH.goldDark))
             .overlay(Capsule().strokeBorder(RH.creamDeep.opacity(0.7), lineWidth: 2))
             .fixedSize()
@@ -186,7 +213,20 @@ struct BoardHelperBar: View {
     let crane: Int
     let van: Int
     let isCraneOn: Bool
+    /// Goes up when the shell added a helper (RowhousePlayBridge), so the counts are drawn again.
+    let refresh: Int
     let action: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(undo: Int, hint: Int, crane: Int, van: Int, isCraneOn: Bool, refresh: Int, action: @escaping (String) -> Void) {
+        self.undo = undo
+        self.hint = hint
+        self.crane = crane
+        self.van = van
+        self.isCraneOn = isCraneOn
+        self.refresh = refresh
+        self.action = action
+    }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -198,7 +238,8 @@ struct BoardHelperBar: View {
     }
 
     private func button(_ id: String, _ image: String, _ fallback: String, _ name: String, _ number: Int, isOn: Bool) -> some View {
-        Button {
+        let spokenCount: String = number > 0 ? "\(number) left" : "None left, get more"
+        return Button {
             action(id)
         } label: {
             RHIcon(image, fallback: fallback)
@@ -212,16 +253,18 @@ struct BoardHelperBar: View {
                 .offset(x: 6, y: -12)
                 .allowsHitTesting(false)
         }
-        .accessibilityLabel("\(name), \(number)")
+        .accessibilityLabel(name)
+        .accessibilityValue(spokenCount)
     }
 
     private func badge(_ number: Int) -> some View {
         let isEmpty: Bool = number <= 0
+        let big: CGFloat = BoardType.scale(typeSize)
         return Text(isEmpty ? "+" : "\(number)")
-            .font(RH.font(17, .heavy))
+            .font(RH.font(17 * big, .heavy))
             .foregroundStyle(Color.white)
             .monospacedDigit()
-            .frame(minWidth: 28, minHeight: 28)
+            .frame(minWidth: 28 * big, minHeight: 28 * big)
             .background(Circle().fill(isEmpty ? RH.button(.green).bottom : RH.sign(.blue).lip))
             .overlay(Circle().strokeBorder(RH.cream, lineWidth: 2.5))
     }

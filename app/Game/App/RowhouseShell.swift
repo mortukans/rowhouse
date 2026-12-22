@@ -2,13 +2,16 @@ import StoreKit
 import SwiftUI
 
 /// Rowhouse's app shell: GameKitLite's AppShell with the real screens. Same services setup, same environment
-/// objects, same start() and scenePhase forwarding, same paywall logging. Routes: splash > tabs > play.
-/// Onboarding is not built yet: the splash goes straight to the Street.
+/// objects, same start() and scenePhase forwarding, same paywall logging.
+/// Routes: splash > onboarding (first start only) > tabs > play.
+/// The consent questions never come during onboarding: the kit asks after level 3 (askConsentIfDue).
 struct RowhouseShell: View {
     private enum Route {
         case splash
+        /// The three played onboarding boards. Once, on the first start; Settings "How to play" shows them again.
+        case onboarding
         case tabs
-        /// "Start again": one blank beat so the old board has saved and gone before its open game is dropped.
+        /// "Start again" from pause: an empty screen until the old board is gone, then the new deal.
         case restart(PlaySession)
         case play(PlaySession)
     }
@@ -18,6 +21,7 @@ struct RowhouseShell: View {
     @State private var route: Route = .splash
     @State private var tab: RHTab = .street
     @State private var showsSettings = false
+    @State private var showsHowToPlay = false
     @State private var showsPass = false
     @State private var passPlan: RHPassPlan = .yearly
     @State private var isBusy = false
@@ -65,7 +69,13 @@ struct RowhouseShell: View {
         .fullScreenCover(isPresented: $showsPass) {
             passScreen
         }
+        .fullScreenCover(isPresented: $showsHowToPlay) {
+            howToPlayCover
+        }
         .task {
+            // Before start(): start() plans the reminders with these texts.
+            services.notifications.title = "Today's Daily Block is ready"
+            services.notifications.body = "A fresh board is waiting on your street."
             await services.start()
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -83,16 +93,24 @@ struct RowhouseShell: View {
     private var screen: some View {
         switch route {
         case .splash:
-            RHSplashScreen(onDone: { route = .tabs })
+            RHSplashScreen(onDone: { route = needsOnboarding ? .onboarding : .tabs })
+        case .onboarding:
+            OnboardingView(onFinish: {
+                finishOnboarding()
+                tab = .street
+                route = .tabs
+            })
         case .tabs:
             tabScreen
                 .onAppear {
                     _ = services.economy.claimPassGift(isPass: store.isPass)
                 }
         case .restart(let session):
+            // The old board saves its open game in onDisappear. A .task starts only after this update (and so
+            // after that onDisappear) has finished, so clearing here wins; the attempt was counted in restart().
             Color.clear
                 .task {
-                    try? await Task.sleep(nanoseconds: 60_000_000)
+                    await Task.yield()
                     dropOpenGame()
                     route = .play(session)
                 }
@@ -113,9 +131,11 @@ struct RowhouseShell: View {
                     }
                 },
                 retry: {
+                    // After a loss: the board has counted the attempt and dropped its open game.
                     RowhouseTrySkin.current = nil
-                    route = .restart(PlaySession(mode: session.mode, level: session.level, seed: session.seed))
+                    route = .play(PlaySession(mode: session.mode, level: session.level, seed: session.seed))
                 },
+                restart: { restart(session) },
                 goHome: {
                     RowhouseTrySkin.current = nil
                     route = .tabs
@@ -167,6 +187,58 @@ struct RowhouseShell: View {
         tapFeel()
         let number = min(levelCount, max(1, level))
         route = .play(PlaySession(mode: .journey, level: number, seed: UInt32(clamping: number)))
+    }
+
+    /// "Start again" from pause: the next attempt number (a new deal on the same street level), a new Classic
+    /// seed, or the same Daily Block from its start. The unfinished game is dropped, never resumed.
+    private func restart(_ old: PlaySession) {
+        RowhouseTrySkin.current = nil
+        var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
+        if old.mode == .journey {
+            progress.attempts[old.level] = (progress.attempts[old.level] ?? 0) + 1
+        }
+        progress.openGame = nil
+        save.setValue(progress, key: RowhouseProgress.key)
+        let fresh: PlaySession
+        switch old.mode {
+        case .endless:
+            fresh = makeSession(.endless)
+        case .journey, .daily:
+            fresh = PlaySession(mode: old.mode, level: old.level, seed: old.seed)
+        }
+        route = .restart(fresh)
+    }
+
+    // MARK: Onboarding
+
+    /// First start only. Players who already have progress from a build without onboarding go straight on.
+    private var needsOnboarding: Bool {
+        let progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
+        if progress.onboardingDone { return false }
+        return save.data.highestLevelFinished == 0 && save.data.endlessRunsFinished == 0
+    }
+
+    private func finishOnboarding() {
+        var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
+        guard !progress.onboardingDone else { return }
+        progress.onboardingDone = true
+        save.setValue(progress, key: RowhouseProgress.key)
+        services.analytics.log(.custom(name: "tutorial_done", params: [:]))
+    }
+
+    private var howToPlayCover: some View {
+        OnboardingView(onFinish: {
+            finishOnboarding()
+            showsHowToPlay = false
+        })
+        .environment(\.theme, services.theme)
+        .environmentObject(services)
+        .environmentObject(services.economy)
+        .environmentObject(services.store)
+        .environmentObject(services.director)
+        .environmentObject(services.consent)
+        .environmentObject(services.save)
+        .preferredColorScheme(.dark)
     }
 
     private func dropOpenGame() {
@@ -483,22 +555,43 @@ struct RowhouseShell: View {
 
     // MARK: Settings
 
+    /// The Language row is hidden (English only for now). Help, Privacy and Terms show only when Config.plist
+    /// has a support address / link for them.
     private var settingsSheet: some View {
-        SettingsSheet(
+        RowhouseSettingsSheet(
             sound: setting(\.soundOn),
             music: setting(\.musicOn),
             vibration: setting(\.hapticsOn),
             liftHigh: liftHighBinding,
             version: appVersion,
-            onLanguage: {},
-            onHowToPlay: { showsSettings = false },
-            onHelp: { open(URL(string: "mailto:\(services.appConfig.supportEmail)")) },
-            onPrivacy: { open(services.appConfig.privacyURL) },
+            onHowToPlay: {
+                showsSettings = false
+                showsHowToPlay = true
+            },
+            onHelp: linkAction(supportMailURL),
+            onPrivacy: linkAction(services.appConfig.privacyURL),
             onAdChoices: { Task { await services.consent.showPrivacyOptions() } },
-            onTerms: { open(services.appConfig.termsURL) },
+            onTerms: linkAction(services.appConfig.termsURL),
             onRestore: { restore() },
             onClose: { showsSettings = false }
         )
+    }
+
+    /// nil (the button is hidden) when there is nothing to open.
+    private func linkAction(_ url: URL?) -> (() -> Void)? {
+        guard let url = url else { return nil }
+        return { open(url) }
+    }
+
+    /// mailto: with the support address from Config.plist, nil when none is set.
+    private var supportMailURL: URL? {
+        let address = services.appConfig.supportEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, address.contains("@") else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = address
+        parts.queryItems = [URLQueryItem(name: "subject", value: "Rowhouse \(appVersion)")]
+        return parts.url
     }
 
     private var appVersion: String {

@@ -2,7 +2,8 @@ import Foundation
 import UserNotifications
 
 /// One local reminder a day for the daily puzzle. No push server, no other notifications.
-/// The player is asked from day 3 on (after day 2), right after solving a daily puzzle, and only once.
+/// The player is asked from day 3 on (remote config "reminders.askFromDay", never below 3), right after solving a
+/// daily puzzle, and only once. Day 1 is the install day (DayClock).
 @MainActor
 final class Notifications {
     private let save: SaveStore
@@ -10,14 +11,31 @@ final class Notifications {
     private let analytics: AnalyticsLogging
     private let idPrefix = "daily_reminder_"
 
-    /// The game sets its own texts, for example title "Daily Bowl is ready", body "Chef Udo saved you a seat."
-    var title = "Your daily puzzle is ready"
-    var body = "A new one is waiting for you."
+    /// Rowhouse's words from strings.en.json: title "daily.title", body "home.dailyNew".
+    /// The game may still set its own texts before the next `reschedule()`.
+    var title = "Daily Block"
+    var body = "New board today"
 
-    init(save: SaveStore, config: RemoteConfig, analytics: AnalyticsLogging) {
+    init(save: SaveStore, config: RemoteConfig, analytics: AnalyticsLogging, bundle: Bundle = .main) {
         self.save = save
         self.config = config
         self.analytics = analytics
+        if let words = Notifications.loadWords(bundle: bundle) {
+            title = words.title
+            body = words.body
+        }
+    }
+
+    /// Reads the reminder text from the bundled strings.en.json, so it follows the designer's wording.
+    private static func loadWords(bundle: Bundle) -> (title: String, body: String)? {
+        guard let url = bundle.url(forResource: "strings.en", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let daily = root["daily"] as? [String: Any],
+              let home = root["home"] as? [String: Any],
+              let title = daily["title"] as? String, !title.isEmpty,
+              let body = home["dailyNew"] as? String, !body.isEmpty else { return nil }
+        return (title, body)
     }
 
     /// Should the game show its own friendly question now? Show iOS's question only after a yes to that one.

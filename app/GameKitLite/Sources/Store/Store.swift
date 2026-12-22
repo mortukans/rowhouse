@@ -38,6 +38,9 @@ final class Store: ObservableObject {
     /// True only if Apple says this account may still have the free trial.
     @Published private(set) var isTrialAvailable = false
     @Published private(set) var isPurchasing = false
+    /// False until StoreKit has been asked once in this launch (or 8 seconds passed). Until then no forced ad is
+    /// loaded, so a player who bought the pass on another phone, or reinstalled, never sees one (M5).
+    @Published private(set) var hasCheckedEntitlements = false
 
     /// Pays out coins for a transaction, once. Must return true only when the coins are saved.
     var onCoinPurchase: ((ProductKind, String) -> Bool)?
@@ -71,6 +74,12 @@ final class Store: ObservableObject {
             await self?.finishOpenTransactions()
             await self?.refreshEntitlements()
             await self?.loadProducts()
+        }
+        // StoreKit answers from the phone in well under a second. If it ever does not, fall back to the cached answer.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard let self = self, !self.hasCheckedEntitlements else { return }
+            self.hasCheckedEntitlements = true
         }
     }
 
@@ -205,6 +214,7 @@ final class Store: ObservableObject {
         if hasRemoveAds != forever { hasRemoveAds = forever }
         UserDefaults.standard.set(pass, forKey: Store.passKey)
         UserDefaults.standard.set(forever, forKey: Store.removeAdsKey)
+        if !hasCheckedEntitlements { hasCheckedEntitlements = true }
     }
 }
 

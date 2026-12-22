@@ -22,6 +22,8 @@ final class RowhouseBoardScene: SKScene {
     var onFly: ((String, String, CGPoint) -> Void)?
     /// Told to the outside after the crane has worked, so the counter can go down.
     var onCraneUsed: (() -> Void)?
+    /// After every layout: the three tray slots in the SKView's own coordinates (top left), for VoiceOver.
+    var onLayout: (([CGRect]) -> Void)?
 
     private(set) var state: RowhouseState
     private(set) var previous: RowhouseState?
@@ -63,6 +65,12 @@ final class RowhouseBoardScene: SKScene {
     var bulbOn: [SKSpriteNode] = []
     var moonLit: SKNode?
     var moonGlow: SKSpriteNode?
+
+    // What the tray shows now, so it is rebuilt only when it changes (performance rule 4). Kept by showTray.
+    var trayShown: [RowhousePiece?] = [nil, nil, nil]
+    var trayFits: [Bool] = [true, true, true]
+    var trayNight = false
+    var trayCell: CGFloat = 0
 
     var isCalm: Bool { return UIAccessibility.isReduceMotionEnabled }
 
@@ -154,6 +162,13 @@ final class RowhouseBoardScene: SKScene {
         buildTrayPlate()
         buildBulbs()
         showCraneFrame()
+        var slots: [CGRect] = []
+        for slot in 0..<3 {
+            slots.append(CGRect(
+                x: 12 + slotSpan * CGFloat(slot), y: size.height - trayFrame.maxY,
+                width: slotSpan, height: trayFrame.height))
+        }
+        onLayout?(slots)
     }
 
     // MARK: Points and cells
@@ -189,7 +204,7 @@ final class RowhouseBoardScene: SKScene {
     // MARK: Showing a state
 
     /// Puts the whole state on the screen at once. Used at the start, after undo, crane, new set and revive.
-    private func rebuild(animated: Bool) {
+    func rebuild(animated: Bool) {
         houseLayer.removeAllChildren()
         ghost = nil
         lineGlow = nil
@@ -208,7 +223,7 @@ final class RowhouseBoardScene: SKScene {
             }
         }
         updateBulbs(animated: false)
-        showTray(animated: animated)
+        showTray(animated: animated, force: true)
         updateWindows(animated: false)
         onState?(state)
     }
@@ -476,13 +491,43 @@ final class RowhouseBoardScene: SKScene {
     // MARK: One move
 
     private func drop(_ active: ActiveDrag, row: Int, column: Int) {
-        let old: RowhouseState = state
-        let result = RowhouseEngine.place(old, slot: active.slot, row: row, column: column)
-        guard let events = result.events else {
+        let didLand: Bool = land(
+            slot: active.slot, piece: active.piece, shape: active.shape, node: active.node, row: row, column: column)
+        if !didLand {
             drag = active
             cancelDrag()
-            return
         }
+    }
+
+    /// VoiceOver: "Place at street N, position M". The piece flies from its tray slot as if it had been dragged there.
+    @discardableResult
+    func placeFromTray(slot: Int, row: Int, column: Int) -> Bool {
+        guard isBuilt, drag == nil, state.over == 0, !isPickingForCrane, state.tray.indices.contains(slot),
+              let piece = state.tray[slot],
+              RowhouseEngine.canPlace(state, slot: slot, row: row, column: column) else { return false }
+        clearHint()
+        let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
+        let big: CGFloat = cell * BoardTokens.dragScale
+        let node: SKNode = pieceNode(piece, size: big, light: state.night != 0 ? 1 : 0)
+        node.position = trayCentre(slot)
+        node.setScale(max(0.01, traySize(shape) / big))
+        dragLayer.addChild(node)
+        let holder: SKNode? = trayLayer.childNode(withName: "slot\(slot)")
+        holder?.isHidden = true
+        onSound?("pick_up")
+        let didLand: Bool = land(slot: slot, piece: piece, shape: shape, node: node, row: row, column: column)
+        if !didLand {
+            node.removeFromParent()
+            holder?.isHidden = false
+        }
+        return didLand
+    }
+
+    /// Ask the engine first, then animate. Returns false, and changes nothing, when the engine says no.
+    private func land(slot: Int, piece: RowhousePiece, shape: RowhouseEngine.Shape, node: SKNode, row: Int, column: Int) -> Bool {
+        let old: RowhouseState = state
+        let result = RowhouseEngine.place(old, slot: slot, row: row, column: column)
+        guard let events = result.events else { return false }
         ghost?.removeFromParent()
         lineGlow?.removeFromParent()
         ghost = nil
@@ -493,19 +538,18 @@ final class RowhouseBoardScene: SKScene {
         // The board as it looked between landing and clearing: old houses plus the new piece.
         var landed: RowhouseState = old
         for (q, index) in events.placed.enumerated() {
-            landed.col[index] = active.piece.c
-            landed.link[index] = active.piece.c < RowhouseEngine.lamp
-                ? RowhouseEngine.pieceLink(active.shape, active.shape.cells[q]) : 0
-            landed.item[index] = q == active.piece.it ? RowhouseEngine.lantern : 0
+            landed.col[index] = piece.c
+            landed.link[index] = piece.c < RowhouseEngine.lamp
+                ? RowhouseEngine.pieceLink(shape, shape.cells[q]) : 0
+            landed.item[index] = q == piece.it ? RowhouseEngine.lantern : 0
         }
 
         // 90 ms flight to the board, ease out.
-        let node: SKNode = active.node
         node.removeAllActions()
         let from: CGPoint = node.position
         let fromScale: CGFloat = node.xScale
         let fromAngle: CGFloat = node.zRotation
-        let to: CGPoint = pieceCentre(active.shape, row: row, column: column)
+        let to: CGPoint = pieceCentre(shape, row: row, column: column)
         let endScale: CGFloat = 1 / BoardTokens.dragScale
         let fly = SKAction.boardTween(BoardTokens.drop, ease: BoardEase.out) { (moving: SKNode, k: CGFloat) in
             moving.position = CGPoint(x: BoardEase.lerp(from.x, to.x, k), y: BoardEase.lerp(from.y, to.y, k))
@@ -535,10 +579,10 @@ final class RowhouseBoardScene: SKScene {
         if events.rows.isEmpty && events.cols.isEmpty {
             relinkHouses()
             updateWindows(animated: true)
-            let top = CGPoint(x: to.x, y: to.y + CGFloat(active.shape.height) * cell / 2)
+            let top = CGPoint(x: to.x, y: to.y + CGFloat(shape.height) * cell / 2)
             floatWords(["+\(events.gained)"], at: top, small: true)
         } else {
-            clear(events, piece: active.piece, from: (row: row, column: column), before: landed)
+            clear(events, piece: piece, from: (row: row, column: column), before: landed)
         }
         for index in Set(events.placed + events.mail) { showMailbox(index) }
         updateBulbs(animated: true)
@@ -549,6 +593,7 @@ final class RowhouseBoardScene: SKScene {
         onState?(state)
         onMove?(events)
         finishIfOver(after: events.cleared.isEmpty ? 0.52 : 0.95)
+        return true
     }
 
     /// After a clear a cut house gets a new roof or a new door. The engine has already decided which.
@@ -610,61 +655,4 @@ final class RowhouseBoardScene: SKScene {
         onState?(state)
         finishIfOver(after: 0.5)
     }
-
-    private func liftAway(_ indices: [Int]) {
-        for index in indices {
-            guard let node = houses[index] else { continue }
-            houses[index] = nil
-            node.zPosition = 64 + CGFloat(index)
-            node.setLight(1, night: false, duration: 0.05)
-            let up = SKAction.group([.moveBy(x: 0, y: 260, duration: 0.52), .fadeOut(withDuration: 0.52)])
-            up.timingMode = .easeIn
-            node.run(.sequence([.wait(forDuration: Double(index & 7) * 0.03), up, .removeFromParent()]))
-            particles.burst(at: middle(index), colour: SKColor(red: 1, green: 0.914, blue: 0.812, alpha: 1), count: 8)
-        }
-        run(.wait(forDuration: 0.05)) { [weak self] in
-            guard let self = self else { return }
-            self.relinkHouses()
-            for index in 0..<64 { self.showMailbox(index) }
-            self.updateWindows(animated: true)
-            self.updateBulbs(animated: true)
-            self.showTray(animated: false)
-        }
-    }
-
-    /// Plans on a background thread, then shows the first move until the next touch.
-    func showHint() {
-        let current: RowhouseState = state
-        Task { @MainActor [weak self] in
-            let plan = await Task.detached(priority: .userInitiated) { RowhousePlanner.safePlan(current) }.value
-            guard let self = self, self.state == current, let move = plan?.first, let piece = current.tray[move.slot] else { return }
-            self.clearHint()
-            let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
-            let node: SKNode = self.pieceNode(piece, size: self.cell, light: 0)
-            node.name = "hint"
-            node.alpha = 0.68
-            node.zPosition = 70
-            node.position = self.pieceCentre(shape, row: move.row, column: move.column)
-            node.run(.repeatForever(.sequence([.fadeAlpha(to: 0.82, duration: 0.6), .fadeAlpha(to: 0.54, duration: 0.6)])), withKey: "pulse")
-            self.houseLayer.addChild(node)
-            self.onSound?("hint")
-        }
-    }
-
-    private func clearHint() {
-        houseLayer.childNode(withName: "hint")?.removeFromParent()
-    }
-
-    func message(_ kind: String, _ number: Int, after delay: TimeInterval, sound: String? = nil) {
-        run(.wait(forDuration: delay)) { [weak self] in
-            if let sound = sound { self?.onSound?(sound) }
-            self?.onMessage?(kind, number)
-        }
-    }
-}
-
-enum RowhouseHaptic {
-    /// pick up: light. place: medium. no_fit: soft. line_clear: two light. combo: medium.
-    /// street_party: rich pattern, 5 beats. night_falls: slow swell.
-    case tick, light, soft, medium, double, party, swell
 }
