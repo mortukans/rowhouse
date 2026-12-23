@@ -232,7 +232,7 @@ if [ "$PART" = diag ]; then
     xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i rowhouse >> "$LOGS/diag-marks.txt" || true
   done
   kill "$DLOG" 2>/dev/null || true
-  grep -E "\[PERF\]|\[RESULT\]|\[ROBOT\]|Fault|fault|hang|Hang|deadlock|watchdog|error" "$LOGS/diag-console.txt" | grep -v " Db " | head -3000 > "$LOGS/diag-filtered.txt" || true
+  grep -E "\[DIAG\]|\[PERF\]|\[RESULT\]|\[ROBOT\]|Fault|fault|hang|Hang|deadlock|watchdog|error" "$LOGS/diag-console.txt" | grep -v " Db " | head -3000 > "$LOGS/diag-filtered.txt" || true
   gzip -9 "$LOGS/diag-console.txt"
   say "diag done"
   exit 0

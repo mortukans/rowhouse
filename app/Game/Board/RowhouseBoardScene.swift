@@ -143,6 +143,9 @@ final class RowhouseBoardScene: SKScene {
         // R01 B-041: a card or a pause puts the held piece back, so nothing lands behind it.
         if wantsPause { cancelDrag() }
         let pause = wantsPause && drawnFrames >= 3
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-preview") { NSLog("[DIAG] scene applyPause wants=%@ drawn=%d pause=%@", String(wantsPause), drawnFrames, String(pause)) }
+        #endif
         if isPaused != pause { isPaused = pause }
     }
 

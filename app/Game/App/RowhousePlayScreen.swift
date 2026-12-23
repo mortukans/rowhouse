@@ -478,9 +478,12 @@ struct RowhousePlayScreen<Board: View>: View {
     /// -preview -screen only (PreviewRouter): the sheet or result of the picture, once the board has built
     /// (an overlay pauses the SpriteView, so it must not come in the middle of the build animation).
     private func startPreview() {
-        guard let wanted = PreviewRouter.playExtra(for: session) else { return }
+        let wanted = PreviewRouter.playExtra(for: session)
+        NSLog("[DIAG] begin preview wanted=%@ overlay=%@ ad=%@ phase=%@", String(describing: wanted), String(describing: overlay), String(director.isShowingAd), String(describing: scenePhase))
+        guard let wanted = wanted else { return }
         Task {
             try? await Task.sleep(nanoseconds: 3_500_000_000)
+            NSLog("[DIAG] preview fire overlay=%@ leaving=%@ ad=%@ phase=%@", String(describing: overlay), String(isLeaving), String(director.isShowingAd), String(describing: scenePhase))
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
             case .pause:
