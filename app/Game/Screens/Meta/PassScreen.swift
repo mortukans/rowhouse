@@ -121,7 +121,7 @@ struct PassScreen: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            MetaBackdrop(image: "bg_home_5_night", dim: 0.45)
+            MetaBackdrop(image: "bg_home_1_night", dim: 0.35, tint: RH.bg)
 
             // Regular layout when it fits; compact (smaller mayor scene, tighter spacing) on short
             // screens such as the iPhone SE; scrolling only as a last resort (Display Zoom etc.).
@@ -153,8 +153,11 @@ struct PassScreen: View {
                 .foregroundColor(.white)
                 .padding(.top, compact ? 4 : 10)
 
+            Spacer(minLength: compact ? 8 : 14)
+
             benefits(compact: compact)
-                .padding(.top, compact ? 8 : 14)
+
+            Spacer(minLength: compact ? 18 : 24)
 
             HStack(alignment: .top, spacing: 12) {
                 PassPlanCard(
@@ -178,14 +181,16 @@ struct PassScreen: View {
                     plan = .monthly
                 }
             }
-            .padding(.top, compact ? 18 : 24)
+            // Both cards as tall as the taller one.
+            .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: compact ? 12 : 18)
 
             GlossyButton(ctaTitle, color: passActive ? .cream : .primary, height: .tall, icon: nil, subtitle: nil, badge: nil) {
                 onSubscribe(plan)
             }
             .disabled(subscribeDisabled)
             .opacity((isBusy || !pricesLoaded) && !passActive ? 0.7 : 1.0)
-            .padding(.top, compact ? 12 : 18)
 
             Text(finePrint)
                 .font(RH.font(compact ? 12 : 13, .semibold))
@@ -204,30 +209,32 @@ struct PassScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, compact ? 4 : 16)
+        // Fills the screen: the spare height goes to the spacers around the plans, down to Restore · Terms · Privacy.
+        .frame(maxHeight: .infinity)
     }
 
     private func lanternScene(compact: Bool) -> some View {
         let sceneHeight: CGFloat = compact ? 84 : 170
         let mayorHeight: CGFloat = compact ? 76 : 150
-        let lanternWidth: CGFloat = compact ? 20 : 26
+        let lanternWidth: CGFloat = compact ? 22 : 30
         return ZStack(alignment: .bottom) {
             PassBulbString()
                 .frame(height: compact ? 44 : 70)
                 .frame(maxHeight: .infinity, alignment: .top)
-            HStack(alignment: .center) {
+            // Lanterns hang either side of the mayor, clear of the ✕ in the top corner.
+            GeometryReader { geo in
+                let size: CGSize = geo.size
                 Image("lantern")
                     .resizable()
                     .scaledToFit()
                     .frame(width: lanternWidth)
-                    .padding(.leading, 28)
-                Spacer()
+                    .position(x: size.width * 0.12, y: size.height * 0.55)
                 Image("lantern")
                     .resizable()
                     .scaledToFit()
                     .frame(width: lanternWidth)
-                    .padding(.trailing, 28)
+                    .position(x: size.width * 0.88, y: size.height * 0.55)
             }
-            .frame(maxHeight: .infinity, alignment: .center)
             Image("mittens_happy")
                 .resizable()
                 .scaledToFit()
@@ -240,7 +247,7 @@ struct PassScreen: View {
     }
 
     private func benefits(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 2 : 6) {
+        VStack(alignment: .leading, spacing: compact ? 2 : 10) {
             benefitRow(icon: "noads", text: "No banners and no ads between levels", compact: compact) // pass.b1
             benefitRow(icon: "bulb", text: "3 free hints every day", compact: compact) // pass.b2
             benefitRow(icon: "coin", text: "100 coins as a gift every day", compact: compact) // pass.b3
@@ -257,13 +264,13 @@ struct PassScreen: View {
             Image(icon)
                 .resizable()
                 .scaledToFit()
-                .frame(width: compact ? 24 : 32, height: compact ? 24 : 32)
+                .frame(width: compact ? 24 : 40, height: compact ? 24 : 40)
             Text(text)
                 .font(RH.font(compact ? 15 : 16, .bold))
                 .foregroundColor(RH.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: compact ? 26 : 34)
+        .frame(minHeight: compact ? 26 : 40)
     }
 
     private func linkButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -320,7 +327,7 @@ struct PassPlanCard: View {
             .padding(.horizontal, 8)
             .padding(.top, compact ? 14 : 18)
             .padding(.bottom, compact ? 8 : 12)
-            .frame(maxWidth: .infinity, minHeight: compact ? 88 : 104)
+            .frame(maxWidth: .infinity, minHeight: compact ? 88 : 104, maxHeight: .infinity)
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -376,17 +383,18 @@ struct PassBulbString: View {
                     path.move(to: CGPoint(x: 0, y: 8))
                     path.addQuadCurve(to: CGPoint(x: width, y: 8), control: CGPoint(x: width / 2, y: 8 + sag * 2))
                 }
-                .stroke(RH.hex("#2A1F50"), lineWidth: 2)
+                .stroke(RH.hex("#28143C").opacity(0.75), lineWidth: 2)
 
                 ForEach(0..<count, id: \.self) { (index: Int) in
                     let t: CGFloat = (CGFloat(index) + 0.5) / CGFloat(count)
                     // The same quadratic curve as the wire: x = width * t, y = 8 + 4 * sag * t * (1 - t).
                     let y: CGFloat = 8 + sag * 2 * (2 * t * (1 - t))
                     Circle()
-                        .fill(RH.bulbOn)
-                        .frame(width: 10, height: 10)
-                        .shadow(color: RH.bulbOn.opacity(0.9), radius: 6)
-                        .position(x: width * t, y: y + 5)
+                        .fill(LinearGradient(colors: [RH.hex("#FFE280"), RH.hex("#FFAA30")],
+                                             startPoint: .top, endPoint: .bottom))
+                        .frame(width: 12, height: 12)
+                        .shadow(color: RH.hex("#FFAA30").opacity(0.5), radius: 8)
+                        .position(x: width * t, y: y + 6)
                 }
             }
         }

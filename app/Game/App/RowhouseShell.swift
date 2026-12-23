@@ -91,9 +91,11 @@ struct RowhouseShell: View {
         .environmentObject(services.save)
         .fullScreenCover(isPresented: $showsPass) {
             passScreen
+                .statusBarHidden()
         }
         .fullScreenCover(isPresented: $showsHowToPlay) {
             howToPlayCover
+                .statusBarHidden()
         }
         .task {
             // Before start(): start() plans the reminders with these texts.
@@ -347,8 +349,16 @@ struct RowhouseShell: View {
         return chosen
     }
 
-    private var streetModel: StreetModel {
+    /// Evening and night (19:00-6:00) by the clock. Preview pictures are day unless launched with -night.
+    private var isNightNow: Bool {
+        if isPreviewMode {
+            return ProcessInfo.processInfo.arguments.contains("-night")
+        }
         let hour = Calendar.current.component(.hour, from: Date())
+        return hour >= 19 || hour < 6
+    }
+
+    private var streetModel: StreetModel {
         var model = StreetModel(
             coins: save.data.coins,
             currentLevel: min(levelCount + 1, save.data.highestLevelFinished + 1),
@@ -359,7 +369,7 @@ struct RowhouseShell: View {
             giftAvailable: services.economy.isDailyGiftReady(),
             hasPass: store.isPass,
             skin: activeSkin.rawValue,
-            isNight: hour >= 19 || hour < 6
+            isNight: isNightNow
         )
         // Set after init so the memberwise argument order does not matter. The gift sheet hides "Watch an ad".
         model.adAvailable = canWatchRewarded

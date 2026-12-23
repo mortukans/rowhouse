@@ -15,24 +15,30 @@ enum MetaFormat {
     }
 }
 
-/// A full-screen background picture, cropped to fill, with an optional dark veil on top.
+/// A full-screen background picture, cropped to fill, with an optional tinted veil on top.
+/// The picture sits in an overlay of a plain colour, so its fill size can never change layout.
 struct MetaBackdrop: View {
     let image: String
     var dim: Double = 0
+    /// Colour of the dim veil.
+    var tint: Color = .black
+    /// Moves the picture up (negative) or down (positive) inside the crop.
+    var offsetY: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                RH.bg
+        RH.bg
+            .overlay {
                 Image(image)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                Color.black.opacity(dim)
+                    .offset(y: offsetY)
             }
-        }
-        .ignoresSafeArea()
+            .overlay {
+                tint.opacity(dim)
+            }
+            .clipped()
+            .accessibilityHidden(true)
+            .ignoresSafeArea()
     }
 }
 
@@ -47,24 +53,85 @@ struct MetaSign: View {
     }
 
     var body: some View {
-        StreetSign(text, color: .blue, size: large ? 30 : 26)
+        StreetSign(text, color: .blue, size: large ? 30 : 23)
     }
 }
 
-/// Page top: title sign on the left, coin pill on the right (ui.js ptop).
+/// Page top: title sign on the left, coin pill on the right (ui.js ptop), on a dark fade so busy
+/// backdrop art does not show behind the title. `bunting: true` hangs a flag garland under it.
 struct MetaHeader: View {
     let title: String
     let coins: Int
     let onCoins: () -> Void
+    var bunting: Bool = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            MetaSign(title)
-            Spacer(minLength: 8)
-            Pill(icon: "coin", text: MetaFormat.number(coins), onPlus: onCoins)
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
+                MetaSign(title)
+                Spacer(minLength: 8)
+                Pill(icon: "coin", text: MetaFormat.number(coins), onPlus: onCoins)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            if bunting {
+                MetaBunting()
+                    .padding(.top, 10)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .background(
+            LinearGradient(
+                gradient: Gradient(stops: [
+                    Gradient.Stop(color: RH.bg.opacity(0.96), location: 0.0),
+                    Gradient.Stop(color: RH.bg.opacity(0.96), location: 0.6),
+                    Gradient.Stop(color: RH.bg.opacity(0.0), location: 1.0)
+                ]),
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .top)
+        )
+    }
+}
+
+/// A flag garland in two sags across the width (as BoardBunting, smaller flags).
+struct MetaBunting: View {
+    private static let colours: [Color] = ["#E2443F", "#FFC23E", "#3FB6A8", "#FFF0D8", "#5A8DF0"].map { (hex: String) -> Color in RH.hex(hex) }
+
+    var body: some View {
+        Canvas { context, size in
+            let flagWidth: CGFloat = 12
+            let flagHeight: CGFloat = 13
+            let step: CGFloat = 16
+            let sag: CGFloat = 17
+            let top: CGFloat = 2
+            let half: CGFloat = size.width / 2
+            guard half > 0 else { return }
+            var string = Path()
+            string.move(to: CGPoint(x: 0, y: top))
+            string.addQuadCurve(to: CGPoint(x: half, y: top), control: CGPoint(x: half / 2, y: top + sag * 2))
+            string.addQuadCurve(to: CGPoint(x: size.width, y: top), control: CGPoint(x: half + half / 2, y: top + sag * 2))
+            context.stroke(string, with: .color(RH.cream.opacity(0.85)), lineWidth: 1.5)
+            let count: Int = Int((size.width - flagWidth) / step) + 1
+            if count <= 0 { return }
+            for i in 0..<count {
+                let x: CGFloat = 4 + CGFloat(i) * step
+                let mid: CGFloat = x + flagWidth / 2
+                let local: CGFloat = mid < half ? mid : mid - half
+                let t: CGFloat = min(max(local / half, 0), 1)
+                let y: CGFloat = top + 4 * sag * t * (1 - t) // follows the string
+                var triangle = Path()
+                triangle.move(to: CGPoint(x: x, y: y))
+                triangle.addLine(to: CGPoint(x: x + flagWidth, y: y))
+                triangle.addLine(to: CGPoint(x: mid, y: y + flagHeight))
+                triangle.closeSubpath()
+                context.fill(triangle, with: .color(MetaBunting.colours[i % MetaBunting.colours.count]))
+            }
+        }
+        .frame(height: 34)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -98,8 +165,8 @@ struct MetaNightGlass: View {
                 Gradient.Stop(color: RH.hex("#22316A"), location: 0.56),
                 Gradient.Stop(color: RH.hex("#22316A"), location: 1.0)
             ]),
-            startPoint: UnitPoint(x: 0.1, y: 0.0),
-            endPoint: UnitPoint(x: 0.9, y: 1.0)
+            startPoint: UnitPoint(x: 0.33, y: 0.0),
+            endPoint: UnitPoint(x: 0.67, y: 1.0)
         )
     }
 }
@@ -154,6 +221,6 @@ struct MetaSectionTitle: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .shadow(color: Color.black.opacity(0.35), radius: 3, x: 0, y: 2)
+        .shadow(color: RH.hex("#140828").opacity(0.4), radius: 3, x: 0, y: 2)
     }
 }

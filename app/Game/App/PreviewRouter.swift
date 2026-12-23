@@ -168,7 +168,8 @@ enum PreviewRouter {
             hookBoard(.night)
             return Launch(start: .play(game.session))
         case "classic":
-            let game = classic(services, a, moves: a.moves ?? 20)
+            // 21 moves: a fresh deal, so the hand shows all three pieces as in 16_classic.
+            let game = classic(services, a, moves: a.moves ?? 21)
             return Launch(start: .play(game.session))
         case "twist":
             let number: Int = a.level ?? 101
@@ -176,7 +177,7 @@ enum PreviewRouter {
             let game = journey(services, a, level: number, moves: a.moves ?? 0, seenTwist: key)
             return Launch(start: .play(game.session), playExtra: .twist(key))
         case "helper":
-            let game = journey(services, a, level: a.level ?? 23, moves: a.moves ?? 3, crane: 0)
+            let game = journey(services, a, level: a.level ?? 23, moves: a.moves ?? 3, crane: 2)
             return Launch(start: .play(game.session), playExtra: .helper("crane"))
         case "pause":
             let game = journey(services, a, level: a.level ?? 23, moves: a.moves ?? 4)
@@ -192,9 +193,11 @@ enum PreviewRouter {
         case "win":
             let number: Int = a.level ?? 24
             let stars: Int = min(3, max(1, a.stars ?? 3))
+            // The coins of a first win: counted on the save before this level's stars are in it.
+            seed(services, levelsDone: number - 1, coins: a.coins ?? 640, stars: nil)
+            let earned: Int = services.economy.coinsForWin(level: number, stars: stars)
             let game = journey(services, a, level: number, moves: 0, finished: true, winStars: stars)
             let houses: Int = RowhouseLevelBook.level(number)?.par.first ?? 0
-            let earned: Int = services.economy.coinsForWin(level: number, stars: stars)
             return Launch(start: .play(game.session), playExtra: .win(stars: stars, coins: earned, houses: houses))
         case "classicover", "over":
             let game = classic(services, a, moves: a.moves ?? 40, best: 0)
@@ -326,15 +329,25 @@ enum PreviewRouter {
         return services.save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
     }
 
-    /// The save of the pictures: `levelsDone` finished (mostly 3 stars), coins, a six-day Daily streak, helpers.
+    /// Stars of the first plots as in the pictures (StreetScreen's preview host): plot 21 has one star.
+    private static let pictureStars: [Int: Int] = [
+        1: 3, 2: 3, 3: 2, 4: 3, 5: 1, 6: 3, 7: 2, 8: 3, 9: 3, 10: 3, 11: 2, 12: 3, 13: 3, 14: 1,
+        15: 3, 16: 2, 17: 3, 18: 3, 19: 2, 20: 3, 21: 1, 22: 2, 23: 3
+    ]
+
+    /// Days back from today with a finished Daily Block, as in 24_daily (day 22 with 2, 3, 5...21 done):
+    /// the last three days in a row, so the streak is 3.
+    private static let pictureDailyDaysBack: [Int] = [1, 2, 3, 5, 7, 8, 9, 10, 12, 14, 15, 16, 17, 19, 20]
+
+    /// The save of the pictures: `levelsDone` finished (stars as in the pictures), coins, a 3-day Daily streak, helpers.
     private static func seed(
-        _ services: GameServices, levelsDone: Int, coins: Int, stars: Int?, best: Int = 18_420, crane: Int = 2
+        _ services: GameServices, levelsDone: Int, coins: Int, stars: Int?, best: Int = 12_430, crane: Int = 2
     ) {
         let done: Int = max(0, min(RowhouseStreet.plotCount, levelsDone))
         let calendar: Calendar = DayClock.calendar
         let now = Date()
         var keys: [String] = []
-        for back in 1...6 {
+        for back in pictureDailyDaysBack {
             if let day = calendar.date(byAdding: .day, value: -back, to: now) {
                 keys.append(DayClock.key(for: day))
             }
@@ -342,7 +355,7 @@ enum PreviewRouter {
         var allStars: [Int: Int] = [:]
         if done > 0 {
             for number in 1...done {
-                allStars[number] = stars.map { min(3, max(1, $0)) } ?? (number % 7 == 0 ? 2 : 3)
+                allStars[number] = stars.map { min(3, max(1, $0)) } ?? (pictureStars[number] ?? (number % 7 == 0 ? 2 : 3))
             }
         }
         services.save.update { data in
@@ -351,7 +364,7 @@ enum PreviewRouter {
             data.stars = allStars
             data.bestScores[GameMode.endless.rawValue] = best
             data.dailyDoneKeys = keys
-            data.dailyStreak = keys.count
+            data.dailyStreak = 3
             data.ownedSkins = ["candle", "moon"]
             data.selectedSkin = "candle"
             data.boosters = ["undo": 3, "hint": 2, "crane": crane, "van": 2]

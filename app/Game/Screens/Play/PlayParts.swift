@@ -80,7 +80,7 @@ struct PlayLead: View {
             .font(RH.sheetFont(18, .semibold))
             .foregroundStyle(RH.ink)
             .multilineTextAlignment(.center)
-            .lineSpacing(3)
+            .lineSpacing(0)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
     }

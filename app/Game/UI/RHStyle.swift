@@ -117,7 +117,7 @@ enum RH {
     static let creamDeep: Color = RH.hex("#FBE5C8")
     static let creamLip: Color = RH.hex("#C79F82")
     static let well: Color = RH.hex("#F9E3C5")
-    static let veil: Color = RH.hex("#1B1034A8")
+    static let veil: Color = RH.hex("#1B1034C0")
     static let bg: Color = RH.hex("#2B1F47")          // kit.background
     static let gold: Color = RH.hex("#FFB52E")        // kit.accent
     static let goldDark: Color = RH.hex("#C97708")    // kit.accentDark
@@ -261,12 +261,13 @@ struct RHIcon: View {
 // MARK: - Glossy button
 
 struct GlossyButton: View {
-    enum Height { case tall /* 56 */, short /* 44 */ }
+    enum Height { case hero /* 68 */, tall /* 56 */, short /* 44 */ }
 
     let title: String
     let color: RHButtonColor
     let height: GlossyButton.Height
     let icon: String?
+    let trailingIcon: String?
     let subtitle: String?
     let badge: String?
     let action: () -> Void
@@ -275,6 +276,7 @@ struct GlossyButton: View {
          color: RHButtonColor = .primary,
          height: GlossyButton.Height = .tall,
          icon: String? = nil,
+         trailingIcon: String? = nil,
          subtitle: String? = nil,
          badge: String? = nil,
          action: @escaping () -> Void) {
@@ -282,15 +284,47 @@ struct GlossyButton: View {
         self.color = color
         self.height = height
         self.icon = icon
+        self.trailingIcon = trailingIcon
         self.subtitle = subtitle
         self.badge = badge
         self.action = action
     }
 
-    private var bodyHeight: CGFloat { height == .tall ? 56 : 44 }
-    private var radius: CGFloat { height == .tall ? 20 : 16 }
-    private var titleSize: CGFloat { height == .tall ? 21 : 17 }
-    private var iconSize: CGFloat { height == .tall ? 34 : 26 }
+    private var bodyHeight: CGFloat {
+        switch height {
+        case .hero: return 68
+        case .tall: return 56
+        case .short: return 44
+        }
+    }
+
+    private var radius: CGFloat {
+        switch height {
+        case .hero: return 22
+        case .tall: return 20
+        case .short: return 16
+        }
+    }
+
+    private var titleSize: CGFloat {
+        switch height {
+        case .hero: return 30
+        case .tall: return 24
+        case .short: return 17
+        }
+    }
+
+    private var iconSize: CGFloat {
+        switch height {
+        case .hero: return 38
+        case .tall: return 34
+        case .short: return 26
+        }
+    }
+
+    private var stackAlignment: HorizontalAlignment {
+        return icon == nil ? HorizontalAlignment.center : HorizontalAlignment.leading
+    }
 
     var body: some View {
         Button(action: action) {
@@ -314,7 +348,7 @@ struct GlossyButton: View {
                     .fontWeight(.heavy)
                     .frame(width: iconSize, height: iconSize)
             }
-            VStack(spacing: 1) {
+            VStack(alignment: stackAlignment, spacing: -6) {
                 Text(title)
                     .font(RH.font(titleSize, .heavy))
                     .lineLimit(1)
@@ -327,7 +361,13 @@ struct GlossyButton: View {
                         .minimumScaleFactor(0.8)
                 }
             }
+            if let trailing = trailingIcon {
+                RHIcon(trailing)
+                    .fontWeight(.heavy)
+                    .frame(width: iconSize, height: iconSize)
+            }
         }
+        .lineLimit(1)
     }
 }
 
@@ -366,15 +406,13 @@ private struct RHGlossyBody<Label: View>: View {
             .background(
                 shape.fill(LinearGradient(colors: [palette.top, palette.bottom], startPoint: .top, endPoint: .bottom))
             )
-            .overlay(alignment: .top) {
-                // white sheen across the top
-                Capsule()
-                    .fill(Color.white.opacity(0.32))
-                    .frame(height: max(5, height * 0.13))
-                    .padding(.horizontal, radius * 0.8)
-                    .padding(.top, 4)
+            .overlay(
+                // soft gloss over the top half
+                shape
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.25), Color.white.opacity(0)],
+                                         startPoint: .top, endPoint: .center))
                     .allowsHitTesting(false)
-            }
+            )
             .overlay(
                 shape
                     .strokeBorder(
@@ -425,12 +463,14 @@ struct RHRoundButton: View {
     let icon: String
     let fallback: String?
     let size: CGFloat
+    let square: Bool
     let action: () -> Void
 
-    init(icon: String, fallback: String? = nil, size: CGFloat = 46, action: @escaping () -> Void) {
+    init(icon: String, fallback: String? = nil, size: CGFloat = 46, square: Bool = false, action: @escaping () -> Void) {
         self.icon = icon
         self.fallback = fallback
         self.size = max(44, size)
+        self.square = square
         self.action = action
     }
 
@@ -441,7 +481,7 @@ struct RHRoundButton: View {
                 .foregroundStyle(RH.button(.plum).bottom)
                 .frame(width: size * 0.46, height: size * 0.46)
         }
-        .buttonStyle(RHRoundStyle(diameter: size))
+        .buttonStyle(RHRoundStyle(diameter: size, square: square))
     }
 }
 
@@ -456,25 +496,32 @@ struct RHCloseButton: View {
 
 private struct RHRoundStyle: ButtonStyle {
     let diameter: CGFloat
+    let square: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed: Bool = configuration.isPressed
+        // Square: 46 wide x 44 body + 4 lip (48 tall), corner 16. Circle: a rounded rect with half-side corners.
+        let width: CGFloat = diameter
+        let height: CGFloat = square ? max(44, diameter - 2) : diameter
+        let corner: CGFloat = square ? 16 : diameter / 2
+        let cornerStyle: RoundedCornerStyle = square ? RoundedCornerStyle.continuous : RoundedCornerStyle.circular
+        let shape = RoundedRectangle(cornerRadius: corner, style: cornerStyle)
         return configuration.label
-            .frame(width: diameter, height: diameter)
-            .background(Circle().fill(RH.creamGradient))
+            .frame(width: width, height: height)
+            .background(shape.fill(RH.creamGradient))
             .overlay(
-                Circle()
+                shape
                     .strokeBorder(LinearGradient(colors: [Color.white, Color.white.opacity(0)],
                                                  startPoint: .top, endPoint: .center),
                                   lineWidth: 2)
                     .allowsHitTesting(false)
             )
             .offset(y: pressed ? 3 : 0)
-            .background(Circle().fill(RH.creamLip).offset(y: 4))
+            .background(shape.fill(RH.creamLip).offset(y: 4))
             .compositingGroup()
             .shadow(color: RH.bg.opacity(0.3), radius: 6, x: 0, y: 6)
             .animation(.easeOut(duration: 0.09), value: pressed)
-            .contentShape(Circle())
+            .contentShape(shape)
     }
 }
 
@@ -492,14 +539,49 @@ struct StreetSign: View {
     let text: String
     let color: RHSignColor
     let size: CGFloat
+    let rivets: Bool
 
-    init(_ text: String, color: RHSignColor = .blue, size: CGFloat = 20) {
+    init(_ text: String, color: RHSignColor = .blue, size: CGFloat = 20, rivets: Bool = true) {
         self.text = text
         self.color = color
         self.size = max(13, size)
+        self.rivets = rivets
     }
 
     var body: some View {
+        if rivets {
+            rivetedSign
+        } else {
+            tagSign
+        }
+    }
+
+    /// Small tag: no rivets, tight padding, cream outline, short lip.
+    private var tagSign: some View {
+        let p: RHSignPalette = RH.sign(color)
+        let k: CGFloat = size / 23
+        let radius: CGFloat = max(7, 10 * k)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return Text(text)
+            .font(RH.font(size, .heavy))
+            .foregroundStyle(RH.signText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 1)
+            .background(shape.fill(LinearGradient(colors: [p.top, p.bottom], startPoint: .top, endPoint: .bottom)))
+            .overlay(
+                shape
+                    .strokeBorder(RH.signLine, lineWidth: 2)
+                    .allowsHitTesting(false)
+            )
+            .background(shape.fill(p.lip).offset(y: 3))
+            .compositingGroup()
+            .shadow(color: RH.bg.opacity(0.3), radius: 3, x: 0, y: 3)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var rivetedSign: some View {
         let p: RHSignPalette = RH.sign(color)
         let k: CGFloat = size / 23
         let radius: CGFloat = max(8, 13 * k)
@@ -577,16 +659,20 @@ struct Panel<Content: View>: View {
     }
 
     private var topRoom: CGFloat {
-        if title != nil { return 24 }
+        if title != nil { return 28 }
         if onClose != nil { return 16 }
         return 0
     }
+
+    /// Half the height of a size-26 sign (Baloo 2 at 1.2 line height + sign padding), so the sign's
+    /// centre sits on the card's top edge.
+    private static var signLift: CGFloat { 24 }
 
     var body: some View {
         VStack(spacing: 13) {
             content
         }
-        .padding(.top, title == nil ? 22 : 44)
+        .padding(.top, title == nil ? 22 : 36)
         .padding(.horizontal, 18)
         .padding(.bottom, 22)
         .frame(maxWidth: .infinity)
@@ -595,7 +681,7 @@ struct Panel<Content: View>: View {
             if let text = title {
                 StreetSign(text, color: signColor, size: 26)
                     .padding(.horizontal, 52)
-                    .alignmentGuide(.top) { (d: ViewDimensions) -> CGFloat in d[VerticalAlignment.center] }
+                    .offset(y: -Panel.signLift)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -769,7 +855,8 @@ struct RHToggle: View {
                     .font(RH.font(18, .bold))
                     .foregroundStyle(RH.ink)
                     .multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
+                    .layoutPriority(1)
+                Spacer(minLength: 2)
                 if reduceMotion {
                     // Two still switches, cross-faded: opacity only.
                     ZStack {
@@ -852,10 +939,11 @@ struct StatBox: View {
                         .frame(width: 28, height: 28)
                 }
                 Text(value)
-                    .font(RH.font(27, .heavy))
+                    .font(RH.font(32, .heavy))
                     .foregroundStyle(RH.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.9)
+                    .fixedSize(horizontal: false, vertical: true)
                     .monospacedDigit()
             }
         }
@@ -909,6 +997,7 @@ struct RHTabBar: View {
     @Binding var selection: RHTab
     /// Tabs that show a small red dot (e.g. today's daily not played).
     let dots: Set<RHTab>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     init(selection: Binding<RHTab>, dots: Set<RHTab> = []) {
         self._selection = selection
@@ -940,8 +1029,12 @@ struct RHTabBar: View {
     private func tabButton(_ tab: RHTab) -> some View {
         let on: Bool = tab == selection
         return Button {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+            if reduceMotion {
                 selection = tab
+            } else {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                    selection = tab
+                }
             }
         } label: {
             VStack(spacing: 0) {

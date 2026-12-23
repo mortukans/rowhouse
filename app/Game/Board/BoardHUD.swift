@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // The SwiftUI parts around the board: top bar (07_play_cobble.png, 16_classic.png), helper bar, bunting, flying icons.
 
@@ -25,8 +26,8 @@ struct BoardTopBar: View {
         HStack(alignment: .bottom, spacing: 4) {
             Color.clear.frame(width: 56, height: 44) // pause, drawn by the play screen
             card
-            MayorView(mood, size: 70)
-                .frame(width: 62, height: 66)
+            MayorView(mood, size: 66)
+                .frame(width: 66, height: 66)
                 .onGeometryChange(for: CGRect.self) { (proxy: GeometryProxy) -> CGRect in
                     proxy.frame(in: .named(BoardSpace.name))
                 } action: { (rect: CGRect) in
@@ -34,15 +35,15 @@ struct BoardTopBar: View {
                 }
                 .modifier(BoardBump(trigger: model.bumps["mayor"] ?? 0))
         }
-        .padding(.trailing, 4)
+        .padding(.top, 4)
+        .padding(.trailing, 8)
     }
 
+    /// Happy while a drop would light a street, during a Street Party and at night; worried when the board is tight.
     private var mood: MayorView.Mood {
-        switch model.mood {
-        case "happy": return .happy
-        case "worried": return .worried
-        default: return .idle
-        }
+        if model.mood == "happy" || model.isLinePreview || model.isBunting || model.isNight { return .happy }
+        if model.mood == "worried" { return .worried }
+        return .idle
     }
 
     private var card: some View {
@@ -54,12 +55,13 @@ struct BoardTopBar: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 50)
+        .frame(height: 62)
         .rhCard(radius: 20)
         .overlay(alignment: .topLeading) {
-            StreetSign(model.title, color: model.isHard ? .red : .blue, size: 16 * big)
+            // A small plain tag on the card's top left edge, clear of the goals.
+            StreetSign(model.title, color: model.isHard ? .red : .blue, size: 15 * big, rivets: false)
                 .fixedSize()
-                .offset(x: 10, y: -15)
+                .offset(x: 12, y: -11)
         }
         .overlay(alignment: .topTrailing) {
             Group {
@@ -69,7 +71,21 @@ struct BoardTopBar: View {
                     starsTag
                 }
             }
-            .offset(x: -8, y: -15)
+            .offset(x: -10, y: -11)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if isClassic && model.isNight {
+                Text("x2")
+                    .font(RH.font(20 * big, .heavy))
+                    .foregroundStyle(RH.cream)
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(RH.bg))
+                    .fixedSize()
+                    .offset(x: -10, y: -6)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.bottom, 4)
     }
@@ -82,7 +98,7 @@ struct BoardTopBar: View {
                 goalView(goal)
             }
         }
-        .padding(.top, 8)
+        .padding(.top, 12)
     }
 
     private func goalView(_ goal: RowhouseGoal) -> some View {
@@ -99,7 +115,7 @@ struct BoardTopBar: View {
                 }
             if left > 0 {
                 Text("\(left)")
-                    .font(RH.font(26 * big, .heavy))
+                    .font(RH.font(30 * big, .heavy))
                     .foregroundStyle(RH.ink)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -137,7 +153,15 @@ struct BoardTopBar: View {
                 RHIcon("snow_cell")
             }
         } else {
-            RHIcon(model.goalImage(goal), fallback: "square.fill")
+            let name: String = model.goalImage(goal)
+            if UIImage(named: name) != nil {
+                // The picture as drawn: no tint, no opacity (the letter looked washed out through RHIcon).
+                Image(name)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                RHIcon(name, fallback: "square.fill")
+            }
         }
     }
 
@@ -147,18 +171,18 @@ struct BoardTopBar: View {
             ForEach(0..<3, id: \.self) { (i: Int) in
                 RHIcon(i < model.stars ? "star_won" : "star_empty", fallback: "star.fill")
                     .foregroundStyle(i < model.stars ? RH.gold : RH.bulbOff)
-                    .frame(width: 19, height: 19)
+                    .frame(width: 17, height: 17)
             }
             if model.starsLeft > 0 {
                 Text("\(model.starsLeft)")
-                    .font(RH.font(16 * big, .heavy))
+                    .font(RH.font(15 * big, .heavy))
                     .foregroundStyle(Color.white)
                     .monospacedDigit()
                     .padding(.leading, 4)
             }
         }
         .padding(.horizontal, 10)
-        .frame(minHeight: 28)
+        .frame(minHeight: 24)
         .background(Capsule().fill(RH.bg))
         .overlay(Capsule().strokeBorder(RH.creamDeep.opacity(0.55), lineWidth: 2))
         .accessibilityElement(children: .ignore)
@@ -168,38 +192,33 @@ struct BoardTopBar: View {
     // MARK: Classic
 
     private var classicContent: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(BoardWords.number(model.score))
-                .font(RH.font(38 * big, .heavy))
-                .foregroundStyle(RH.ink)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-                .animation(.easeOut(duration: 0.42), value: model.score)
-            if model.isNight {
-                Text("x2")
-                    .font(RH.font(17 * big, .heavy))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 7)
-                    .background(Capsule().fill(RH.sign(.blue).top))
-            }
-        }
-        .padding(.top, 8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Score \(model.score)")
+        // Centred under the tags; the x2 badge sits on the card's bottom right corner (see card).
+        Text(BoardWords.number(model.score))
+            .font(RH.font(40 * big, .heavy))
+            .foregroundStyle(RH.ink)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .contentTransition(.numericText())
+            .animation(.easeOut(duration: 0.42), value: model.score)
+            .padding(.horizontal, 46)
+            .padding(.top, 12)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.isNight ? "Score \(model.score), double points" : "Score \(model.score)")
     }
 
     /// "Best 12,430" on a brown tag.
     private var bestTag: some View {
         Text("Best \(BoardWords.number(max(model.best, model.score)))") // play.best
-            .font(RH.font(16 * big, .heavy))
+            .font(RH.font(15 * big, .heavy))
             .foregroundStyle(Color.white)
             .lineLimit(1)
             .padding(.horizontal, 12)
-            .frame(minHeight: 28)
-            .background(Capsule().fill(RH.goldDark))
-            .overlay(Capsule().strokeBorder(RH.creamDeep.opacity(0.7), lineWidth: 2))
+            .frame(minHeight: 24)
+            // Saddle brown with a darker rim, as the mockup (16_classic.png).
+            .background(Capsule().fill(RH.hex("#8A4A16")))
+            .overlay(Capsule().strokeBorder(RH.hex("#5A2C0A"), lineWidth: 2))
             .fixedSize()
     }
 }

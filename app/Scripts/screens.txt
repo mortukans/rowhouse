@@ -3,17 +3,17 @@
 03_onboarding_2 -screen onboarding2
 04_onboarding_3 -screen onboarding3
 05_street -screen street -level 24 -coins 640
-06_level_card -screen levelcard -level 24
+06_level_card -screen levelcard -level 23
 07_play_cobble -screen play -level 23 -moves 8
-08_play_canal -screen play -level 58 -moves 4
-09_play_snow -screen play -level 112 -moves 6
-10_play_market -screen play -level 163 -moves 6
+08_play_canal -screen play -level 75 -moves 4
+09_play_snow -screen play -level 126 -moves 6
+10_play_market -screen play -level 164 -moves 6
 11_play_harbour -screen play -level 214 -moves 6
-12_play_old_town -screen play -level 268 -moves 6
+12_play_old_town -screen play -level 272 -moves 6
 13_drag_preview -screen drag -level 23 -moves 6
 14_street_party -screen party -level 23 -moves 5
 15_night -screen night -seed 77 -moves 24
-16_classic -screen classic -seed 77 -moves 20
+16_classic -screen classic -seed 77 -moves 21
 17_twist_card -screen twist -level 101
 18_helper_sheet -screen helper -level 23 -moves 3
 19_pause -screen pause -level 23 -moves 4

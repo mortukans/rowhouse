@@ -25,7 +25,7 @@ struct DailyGiftSheet: View {
                 Image("gift")
                     .resizable()
                     .scaledToFit()
-                    .frame(height: 112)
+                    .frame(height: 136)
                     .padding(.top, 6)
                     .accessibilityHidden(true)
                 // gift.text
@@ -41,7 +41,7 @@ struct DailyGiftSheet: View {
                         // gift.double
                         GlossyButton("Watch an ad for \(amount * 2)",
                                      color: .green,
-                                     height: .short,
+                                     height: .tall,
                                      icon: "ic_ad",
                                      subtitle: nil,
                                      badge: nil,
@@ -52,7 +52,7 @@ struct DailyGiftSheet: View {
                     // gift.take
                     GlossyButton("Take \(amount) coins",
                                  color: .cream,
-                                 height: .short,
+                                 height: .tall,
                                  icon: nil,
                                  subtitle: nil,
                                  badge: nil,

@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// Goals or score, Mayor Mittens, the board, and the four helpers. This is what AppShell puts in the middle of the play screen.
-/// Layout from the top (SCREENS.md "Layout of the play screen"): 66 top bar, bulbs 24 + board + tray (the scene),
+/// Layout from the top (SCREENS.md "Layout of the play screen"): 70 top bar (66 + 4 for the tags on the card), bulbs 24 + board + tray (the scene),
 /// helpers 44, then 12 free. The pause button (left 56 points of the top bar) and the 50 point banner belong to the shell.
 struct RowhouseBoardView: View {
     @EnvironmentObject private var services: GameServices
@@ -32,7 +32,9 @@ struct RowhouseBoardView: View {
     var body: some View {
         VStack(spacing: 0) {
             BoardTopBar(model: model, isClassic: session.mode == .endless, onTarget: setTarget)
-                .frame(height: 66)
+                .frame(height: 70)
+                // Mittens may reach a little below the bar: drawn over the board, never cut by it.
+                .zIndex(1)
             board
             BoardHelperBar(
                 undo: count("undo"), hint: count("hint"), crane: count("crane"), van: count("van"),
@@ -83,12 +85,9 @@ struct RowhouseBoardView: View {
                 } action: { (rect: CGRect) in
                     spriteFrame = rect
                 }
-                .overlay(alignment: .top) {
-                    BoardBunting(isShown: model.isBunting, reduceMotion: reduceMotion)
-                        .padding(.top, 6)
-                }
+                .overlay(alignment: .topLeading) { bunting }
                 .overlay(alignment: .top) { toast }
-                .overlay { sign }
+                .overlay(alignment: .topLeading) { signOnBoard }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(model.boardDescription)
                 .accessibilityValue(model.access.streets)
@@ -138,6 +137,31 @@ struct RowhouseBoardView: View {
         .accessibilityHidden(true)
     }
 
+    /// The flags hang along the board's top frame, under the string of bulbs.
+    @ViewBuilder
+    private var bunting: some View {
+        let frame: CGRect = model.boardFrame
+        if frame.width > 0 {
+            BoardBunting(isShown: model.isBunting, reduceMotion: reduceMotion)
+                .frame(width: max(0, frame.width - 8))
+                .offset(x: frame.minX + 4, y: frame.minY - 3)
+        }
+    }
+
+    /// The event sign, centred on the board itself (not on board and tray).
+    @ViewBuilder
+    private var signOnBoard: some View {
+        let frame: CGRect = model.boardFrame
+        if frame.width > 0 {
+            sign
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+        } else {
+            sign
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     /// Street Party (red) or Night falls (blue): overshoot in, fade out, 2.1 s.
     @ViewBuilder
     private var sign: some View {
@@ -145,19 +169,13 @@ struct RowhouseBoardView: View {
             if let shown = model.sign {
                 VStack(spacing: 6) {
                     StreetSign(shown.title, color: shown.isParty ? .red : .blue, size: 38)
-                    Text(shown.subtitle)
-                        .font(RH.font(21 * BoardType.scale(typeSize), .heavy))
-                        .foregroundStyle(Color.white)
-                        .shadow(color: RH.bg.opacity(0.9), radius: 0, x: 0, y: 2)
-                        .shadow(color: RH.bg.opacity(0.6), radius: 4, x: 0, y: 0)
-                        .multilineTextAlignment(.center)
+                    BoardOutlinedText(text: shown.subtitle, size: 21 * BoardType.scale(typeSize))
                 }
                 .padding(.horizontal, 20)
                 .id(shown.id)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
             }
         }
-        .offset(y: -40)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.34, dampingFraction: 0.55), value: model.sign)
         .allowsHitTesting(false)
     }
@@ -228,6 +246,37 @@ struct RowhouseBoardView: View {
         default:
             if scene.newSet() { economy.useBooster("van", level: level) }
         }
+    }
+}
+
+/// White words with one crisp dark outline: eight hard copies around the text, no blur.
+struct BoardOutlinedText: View {
+    let text: String
+    let size: CGFloat
+
+    private static let around: [CGSize] = [
+        CGSize(width: -1.5, height: -1.5), CGSize(width: 0, height: -1.5), CGSize(width: 1.5, height: -1.5),
+        CGSize(width: -1.5, height: 0), CGSize(width: 1.5, height: 0),
+        CGSize(width: -1.5, height: 1.5), CGSize(width: 0, height: 1.5), CGSize(width: 1.5, height: 1.5)
+    ]
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<BoardOutlinedText.around.count, id: \.self) { (i: Int) in
+                words
+                    .foregroundStyle(RH.bg)
+                    .offset(BoardOutlinedText.around[i])
+                    .accessibilityHidden(true)
+            }
+            words
+                .foregroundStyle(Color.white)
+        }
+    }
+
+    private var words: some View {
+        Text(text)
+            .font(RH.font(size, .heavy))
+            .multilineTextAlignment(.center)
     }
 }
 

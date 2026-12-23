@@ -157,13 +157,13 @@ struct StreetScreen: View {
             ZStack(alignment: .top) {
                 topBar
                 streetName
-                    .padding(.top, 60)
+                    .padding(.top, 56)
                 HStack {
                     Spacer()
                     sideColumn
                 }
                 .padding(.trailing, 12)
-                .padding(.top, 62)
+                .padding(.top, 58)
             }
             Spacer(minLength: 0)
             lowButtons
@@ -178,17 +178,17 @@ struct StreetScreen: View {
             // Coin pill: its plus opens the shop.
             Pill(icon: "coin", text: RowhouseStreet.grouped(model.coins), onPlus: { onShop() })
             Spacer()
-            RHRoundButton(icon: "ic_gear", fallback: "gearshape.fill", size: 46, action: onSettings)
+            RHRoundButton(icon: "ic_gear", fallback: "gearshape.fill", size: 46, square: true, action: onSettings)
                 .accessibilityLabel("Settings") // set.title
         }
         .padding(.horizontal, 12)
-        .padding(.top, 6)
+        .padding(.top, 2)
     }
 
     private var streetName: some View {
         let built: Int = RowhouseStreet.built(world: worldInView, currentLevel: model.currentLevel)
         return VStack(spacing: 9) {
-            StreetSign(RowhouseStreet.worldName(worldInView), color: .blue, size: 30)
+            StreetSign(RowhouseStreet.worldName(worldInView), color: .blue, size: 23)
             StreetProgressBar(built: built)
         }
         .allowsHitTesting(false)
@@ -206,32 +206,28 @@ struct StreetScreen: View {
     }
 
     private var lowButtons: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             // home.level + home.hard
             GlossyButton("Level \(playLevel)",
                          color: isHard ? .red : .primary,
-                         height: .tall,
+                         height: .hero,
                          icon: "ic_play",
                          subtitle: isHard ? "Hard" : nil,
                          badge: nil,
                          action: { onPlayLevel(playLevel) })
             HStack(spacing: 12) {
                 // home.classic + home.classicSub / home.classicNew
-                GlossyButton("Classic",
-                             color: .blue,
-                             height: .short,
-                             icon: "endless",
-                             subtitle: model.classicBest > 0 ? "Best \(RowhouseStreet.grouped(model.classicBest))" : "Play for hours",
-                             badge: nil,
-                             action: onClassic)
+                StreetModeCard(title: "Classic",
+                               subtitle: model.classicBest > 0 ? "Best \(RowhouseStreet.grouped(model.classicBest))" : "Play for hours",
+                               icon: "endless",
+                               color: .blue,
+                               action: onClassic)
                 // home.daily + home.dailyDone / home.dailySub / home.dailyNew
-                GlossyButton("Daily Block",
-                             color: .cream,
-                             height: .short,
-                             icon: "calendar",
-                             subtitle: dailySubtitle,
-                             badge: nil,
-                             action: onDaily)
+                StreetModeCard(title: "Daily Block",
+                               subtitle: dailySubtitle,
+                               icon: "calendar",
+                               color: .cream,
+                               action: onDaily)
             }
         }
     }
@@ -384,23 +380,103 @@ private struct SideButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: -3) {
+            VStack(spacing: -6) {
                 Image(image)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 52, height: 52)
                     .shadow(color: streetRGB(20, 8, 40, 0.35), radius: 4, x: 0, y: 5)
                 Text(title)
-                    .font(RH.font(12.5, .heavy))
+                    .font(RH.font(13, .heavy))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
-                    .lineSpacing(-2)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: streetRGB(43, 31, 71), radius: 2, x: 0, y: 1)
                     .frame(width: 64)
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Classic / Daily Block cards under the Level button (style.css #home .mode): picture left,
+/// title and subtitle stacked to its right, on the same glossy body as GlossyButton.
+private struct StreetModeCard: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let color: RHButtonColor
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                RHIcon(icon)
+                    .frame(width: 52, height: 52)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title)
+                        .font(RH.font(22, .heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(subtitle)
+                        .font(RH.font(16, .bold))
+                        .opacity(0.95)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+        }
+        .buttonStyle(StreetModeCardStyle(palette: RH.button(color)))
+        .accessibilityLabel("\(title), \(subtitle)")
+    }
+}
+
+/// The GlossyButton body (gradient, sheen, top rim, 5 pt lip, press-down) at 72 pt with radius 20.
+private struct StreetModeCardStyle: ButtonStyle {
+    let palette: RHButtonPalette
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed: Bool = configuration.isPressed
+        let height: CGFloat = 72
+        let radius: CGFloat = 20
+        let lip: CGFloat = 5
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return configuration.label
+            .foregroundStyle(palette.text)
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .background(
+                shape.fill(LinearGradient(colors: [palette.top, palette.bottom], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(alignment: .top) {
+                Capsule()
+                    .fill(Color.white.opacity(0.32))
+                    .frame(height: 8)
+                    .padding(.horizontal, radius * 0.8)
+                    .padding(.top, 4)
+                    .allowsHitTesting(false)
+            }
+            .overlay(
+                shape
+                    .strokeBorder(
+                        LinearGradient(colors: [Color.white.opacity(0.65), Color.white.opacity(0)],
+                                       startPoint: .top, endPoint: .center),
+                        lineWidth: 2)
+                    .allowsHitTesting(false)
+            )
+            .offset(y: pressed ? lip : 0)
+            .background(shape.fill(palette.lip).offset(y: lip))
+            .padding(.bottom, lip)
+            .compositingGroup()
+            .shadow(color: RH.bg.opacity(pressed ? 0.22 : 0.34),
+                    radius: pressed ? 3 : 9,
+                    x: 0,
+                    y: pressed ? 3 : 10)
+            .scaleEffect(pressed ? 0.985 : 1)
+            .animation(.easeOut(duration: 0.09), value: pressed)
+            .contentShape(Rectangle())
     }
 }
 

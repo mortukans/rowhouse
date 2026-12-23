@@ -13,9 +13,11 @@ struct ResidentCardSheet: View {
 
     var body: some View {
         Sheet(title: resident.name, signColor: .blue, onClose: onClose) {
-            ResidentWindow(portrait: resident.portrait, movedIn: true)
+            ResidentWindow(portrait: resident.portrait, movedIn: true, spills: true)
                 .frame(width: 190)
                 .padding(.top, 4)
+                // Room for the bust spilling over the bottom rim.
+                .padding(.bottom, 12)
 
             Text(resident.line) // people.<id>[1]
                 .font(RH.sheetFont(19, .bold))

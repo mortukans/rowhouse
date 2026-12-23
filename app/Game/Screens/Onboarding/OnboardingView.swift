@@ -18,35 +18,40 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        ZStack {
-            background
-            VStack(spacing: 0) {
-                coach
-                    .frame(height: 132)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 2)
-                board
-                bottomBar
-                    .frame(height: 72)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
-            }
+        // The picture is a background, not a ZStack sibling: a scaledToFill image as a sibling grows the
+        // stack past the safe area and pushes the bubble under the Dynamic Island and Skip onto the home bar.
+        VStack(spacing: 0) {
+            coach
+                .frame(height: 132)
+                .padding(.horizontal, 10)
+                .padding(.top, 2)
+                // The bubble hangs over the string of bulbs at the top of the board, as in the mockup.
+                .padding(.bottom, -34)
+                .zIndex(1)
+            board
+            bottomBar
+                .frame(height: 72)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { backdrop }
         .onAppear { model.start(services: services) }
         .onDisappear { model.stop() }
     }
 
     // MARK: Parts
 
-    private var background: some View {
-        ZStack {
-            RH.sky(world: model.step, night: false)
-            Image("bg_play_\(model.step)_day")
-                .resizable()
-                .scaledToFill()
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
+    private var backdrop: some View {
+        RH.sky(world: model.step, night: false)
+            .overlay {
+                Image("bg_play_\(model.step)_day")
+                    .resizable()
+                    .scaledToFill()
+            }
+            .clipped()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 
     /// `#coach` in the prototype: the mayor at the left, the speech bubble beside her.
@@ -94,7 +99,7 @@ struct OnboardingView: View {
                         model.stop()
                         onFinish()
                     }
-                    .frame(width: 104)
+                    .frame(width: 76)
                 }
                 .transition(.opacity)
             }
@@ -165,7 +170,6 @@ private struct OnboardingBubble: View {
             Text(text)
                 .font(RH.font(18, .bold))
                 .foregroundStyle(RH.ink)
-                .lineSpacing(1)
                 .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(text)

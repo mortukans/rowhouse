@@ -97,11 +97,11 @@ struct RowhousePlayScreen<Board: View>: View {
                     BannerSlot(level: session.journeyLevel, width: geometry.size.width, height: reserved)
                 }
 
-                // The board's HUD leaves this 44 x 44 slot free.
-                RHRoundButton(icon: "ic_pause", fallback: "pause.fill", size: 44, action: pauseTapped)
+                // The board's HUD leaves this 44 x 44 slot free, level with the middle of its card (top 4, 62 high).
+                RHRoundButton(icon: "ic_pause", fallback: "pause.fill", size: 44, square: true, action: pauseTapped)
                     .frame(width: 44, height: 44)
                     .padding(.leading, 12)
-                    .padding(.top, 11)
+                    .padding(.top, 13)
                     .accessibilityLabel("Pause")
 
                 overlayLayer
@@ -241,6 +241,8 @@ struct RowhousePlayScreen<Board: View>: View {
                 coins: didDouble ? info.coins * 2 : info.coins,
                 isHard: session.mode == .journey && RowhouseLevelBook.isHard(session.level),
                 unlock: info.unlock,
+                streetStars: session.mode == .journey ? save.data.stars : [:],
+                skin: save.data.selectedSkin.isEmpty ? "candle" : save.data.selectedSkin,
                 canDouble: canDouble(info.coins),
                 onDouble: { Task { await doubleCoins(info.coins) } },
                 onNext: { leaveOnce(next) }

@@ -24,6 +24,10 @@ final class RowhouseBoardScene: SKScene {
     var onCraneUsed: (() -> Void)?
     /// After every layout: the three tray slots in the SKView's own coordinates (top left), for VoiceOver.
     var onLayout: (([CGRect]) -> Void)?
+    /// After every layout: the board with its stone frame (8 points around the cells) in the SKView's own coordinates (top left).
+    var onBoardFrame: ((CGRect) -> Void)?
+    /// True while the held piece would fill a line where it is now; false again when it no longer would or is let go.
+    var onLinePreview: ((Bool) -> Void)?
 
     private(set) var state: RowhouseState
     private(set) var previous: RowhouseState?
@@ -61,6 +65,8 @@ final class RowhouseBoardScene: SKScene {
     var mailboxes: [Int: SKNode] = [:]
     private var ghost: SKNode?
     private var lineGlow: SKNode?
+    /// Last value sent through onLinePreview.
+    private var isLinePreviewShown = false
     var isBuilt = false
     var bulbOn: [SKSpriteNode] = []
     var moonLit: SKNode?
@@ -200,6 +206,16 @@ final class RowhouseBoardScene: SKScene {
                 width: slotSpan, height: trayFrame.height))
         }
         onLayout?(slots)
+        onBoardFrame?(CGRect(
+            x: boardOrigin.x - 8, y: size.height - (boardOrigin.y + side + 8),
+            width: side + 16, height: side + 16))
+    }
+
+    /// Tells the outside when a line preview starts or ends.
+    func reportLinePreview(_ isOn: Bool) {
+        guard isOn != isLinePreviewShown else { return }
+        isLinePreviewShown = isOn
+        onLinePreview?(isOn)
     }
 
     // MARK: Points and cells
@@ -240,6 +256,7 @@ final class RowhouseBoardScene: SKScene {
         houseLayer.removeAllChildren()
         ghost = nil
         lineGlow = nil
+        reportLinePreview(false)
         mailboxes.removeAll()
         houses = [HouseNode?](repeating: nil, count: 64)
         let calm: Bool = isCalm
@@ -309,16 +326,8 @@ final class RowhouseBoardScene: SKScene {
         let startScale: CGFloat = traySize(shape) / big
         node.position = holder.position
         node.setScale(startScale)
-        // Soft shadow under the piece, as drawDrag: one dark chip per cell, 5 right and 13 down.
-        for part in shape.cells {
-            let shadow = SKSpriteNode(color: SKColor(red: 0.063, green: 0.024, blue: 0.141, alpha: 0.3),
-                                      size: CGSize(width: big, height: big))
-            shadow.position = CGPoint(
-                x: (CGFloat(part.column) + 0.5 - CGFloat(shape.width) / 2) * big + 5,
-                y: (CGFloat(shape.height) / 2 - CGFloat(part.row) - 0.5) * big - 13)
-            shadow.zPosition = -1
-            node.addChild(shadow)
-        }
+        // One soft plum shadow under the whole piece, 10 points down.
+        node.addChild(softShadow(shape, size: big))
         dragLayer.addChild(node)
         holder.isHidden = true
         drag = ActiveDrag(
@@ -408,13 +417,15 @@ final class RowhouseBoardScene: SKScene {
         if hasChanged { showGhost() }
     }
 
-    /// The ghost: real tiles at 62%, one white outline around the whole piece. If the drop would fill a line,
+    /// The ghost: real tiles at 35%, one white outline around the whole piece. If the drop would fill a line,
     /// every window of that line lights up now and a gold frame appears.
     private func showGhost() {
         ghost?.removeFromParent()
         lineGlow?.removeFromParent()
         ghost = nil
         lineGlow = nil
+        // Whatever path this takes, the outside hears whether a line would light up now.
+        defer { reportLinePreview((drag?.place != nil) && (drag?.lineCount ?? 0) > 0) }
         updateWindows(animated: true)
         guard var active = drag else { return }
         guard let place = active.place else {
@@ -435,7 +446,7 @@ final class RowhouseBoardScene: SKScene {
         holder.position = pieceCentre(active.shape, row: place.row, column: place.column)
         holder.zPosition = 70
         let tiles: SKNode = pieceNode(active.piece, size: cell, light: isClear || state.night != 0 ? 1 : 0)
-        tiles.alpha = 0.62
+        tiles.alpha = 0.35
         holder.addChild(tiles)
         let outline = SKShapeNode(path: outlinePath(active.shape))
         outline.strokeColor = SKColor(white: 1, alpha: 0.92)
@@ -489,7 +500,7 @@ final class RowhouseBoardScene: SKScene {
         holder.position = centre
         holder.zPosition = 70
         let tiles: SKNode = pieceNode(piece, size: cell, light: light)
-        tiles.alpha = 0.62
+        tiles.alpha = 0.35
         holder.addChild(tiles)
         let outline = SKShapeNode(path: outlinePath(shape))
         outline.strokeColor = SKColor(white: 1, alpha: 0.92)
@@ -520,19 +531,12 @@ final class RowhouseBoardScene: SKScene {
         let big: CGFloat = cell * BoardTokens.dragScale
         let node: SKNode = pieceNode(piece, size: big, light: light)
         node.name = "previewLift"
-        for part in shape.cells {
-            let shadow = SKSpriteNode(color: SKColor(red: 0.063, green: 0.024, blue: 0.141, alpha: 0.3),
-                                      size: CGSize(width: big, height: big))
-            shadow.position = CGPoint(
-                x: (CGFloat(part.column) + 0.5 - CGFloat(shape.width) / 2) * big + 5,
-                y: (CGFloat(shape.height) / 2 - CGFloat(part.row) - 0.5) * big - 13)
-            shadow.zPosition = -1
-            node.addChild(shadow)
-        }
-        // Within the 1.05 cell magnet of the ghost, as a real drag would hold it.
-        node.position = CGPoint(x: centre.x + cell * 0.3, y: centre.y + cell * 0.55)
-        node.zRotation = -0.035
+        node.addChild(softShadow(shape, size: big))
+        // Straight above its ghost, within the 1.05 cell magnet, as a real drag would hold it.
+        node.position = CGPoint(x: centre.x, y: centre.y + cell * 1.1)
+        node.zRotation = 0
         dragLayer.addChild(node)
+        reportLinePreview(isClear)
         trayLayer.childNode(withName: "slot\(slot)")?.isHidden = true
     }
     #endif
@@ -576,7 +580,7 @@ final class RowhouseBoardScene: SKScene {
     }
 
     /// Follow with 55% of the gap per frame at 60 fps, corrected by the real frame time (120 Hz too),
-    /// grow in 170 ms with a small overshoot, and lean up to 4 degrees into the movement.
+    /// and grow in 170 ms with a small overshoot. The piece stays upright (no lean), straight above its ghost.
     override func update(_ currentTime: TimeInterval) {
         let step: TimeInterval = lastTime == 0 ? 1.0 / 60 : min(0.05, max(0, currentTime - lastTime))
         lastTime = currentTime
@@ -593,9 +597,7 @@ final class RowhouseBoardScene: SKScene {
         node.position = CGPoint(
             x: node.position.x + dx * part,
             y: node.position.y + (active.target.y - node.position.y) * part)
-        let tilt: CGFloat = isCalm ? 0 : max(-BoardTokens.maxTilt, min(BoardTokens.maxTilt, -dx * 0.0022))
-        let lean: CGFloat = 1 - pow(0.8, CGFloat(step * 60))
-        node.zRotation += (tilt - node.zRotation) * lean
+        if node.zRotation != 0 { node.zRotation = 0 }
     }
 
     // MARK: One move
@@ -642,6 +644,7 @@ final class RowhouseBoardScene: SKScene {
         lineGlow?.removeFromParent()
         ghost = nil
         lineGlow = nil
+        reportLinePreview(false)
         previous = old
         state = result.state
 

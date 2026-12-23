@@ -20,6 +20,8 @@ struct WinScreen: View {
     private let coins: Int
     private let isHard: Bool
     private let unlock: WinUnlock?
+    private let streetStars: [Int: Int]
+    private let skin: String
     private let canDouble: Bool
     private let onDouble: () -> Void
     private let onNext: () -> Void
@@ -39,6 +41,8 @@ struct WinScreen: View {
     ///   - housesPlaced: pieces placed this level.
     ///   - coins: coins earned (pass the doubled value after the ad; the number updates).
     ///   - isHard: hard street (every 10th level) shows "Hard street done" on a red sign.
+    ///   - streetStars: stars of the neighbouring plots (missing ones show 3).
+    ///   - skin: the window light of the street (RHSkin raw value).
     ///   - canDouble: show "Double coins" (coins > 0, not yet doubled, rewarded ad ready).
     init(
         houseNumber: Int,
@@ -50,6 +54,8 @@ struct WinScreen: View {
         coins: Int,
         isHard: Bool = false,
         unlock: WinUnlock? = nil,
+        streetStars: [Int: Int] = [:],
+        skin: String = "candle",
         canDouble: Bool,
         onDouble: @escaping () -> Void,
         onNext: @escaping () -> Void
@@ -63,6 +69,8 @@ struct WinScreen: View {
         self.coins = coins
         self.isHard = isHard
         self.unlock = unlock
+        self.streetStars = streetStars
+        self.skin = skin
         self.canDouble = canDouble
         self.onDouble = onDouble
         self.onNext = onNext
@@ -87,38 +95,15 @@ struct WinScreen: View {
 
     // MARK: Layers
 
-    /// Night street with the new house standing on the pavement line.
+    /// The night sky of the world; the street itself is drawn in the foreground, standing on the card.
     private var backdrop: some View {
         GeometryReader { geometry in
             let size: CGSize = geometry.size
-            // The pavement edge in bg_home_*_night sits at ~56% of the picture height.
-            let streetY: CGFloat = size.height * 0.56
-            let tile: CGFloat = tileSize(available: max(streetY - 250, 120))
-            let houseHeight: CGFloat = tile * CGFloat(max(houseTiles.count, 1))
-
-            ZStack(alignment: .topLeading) {
-                Image("bg_home_\(world)_night")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-
-                Image("fx_glow")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: tile * 3.2, height: tile * 3.2)
-                    .opacity(builtFloors > 0 ? 0.85 : 0.0)
-                    .position(x: size.width / 2, y: streetY - houseHeight / 2)
-
-                house(tile: tile)
-                    .frame(width: tile, height: houseHeight, alignment: .bottom)
-                    .position(x: size.width / 2, y: streetY - houseHeight / 2)
-
-                MayorView(.happy, size: 92)
-                    .position(x: size.width - 58, y: streetY - 40)
-                    .playPopIn(delay: 0.9)
-            }
-            .frame(width: size.width, height: size.height)
+            Image("bg_home_\(world)_night")
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width, height: size.height)
+                .clipped()
         }
         .ignoresSafeArea()
     }
@@ -128,60 +113,160 @@ struct WinScreen: View {
             // win.title / win.titleHard
             StreetSign(isHard ? "Hard street done" : "Moved in", color: isHard ? .red : .green, size: 40)
                 .playPopIn(delay: 0.0)
-                .padding(.top, 24)
+                .padding(.top, 8)
 
             starsRow
-                .padding(.top, 18)
+                .padding(.top, 44)
+                .zIndex(2)
 
-            Spacer(minLength: 12)
+            street
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minHeight: 120)
+                .zIndex(1)
 
             resultCard
+                .overlay(alignment: .topTrailing) {
+                    // Mayor Mittens leans on the card's top-right corner.
+                    MayorView(.happy, size: 96)
+                        .offset(x: 6, y: -74)
+                        .playPopIn(delay: 0.9)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
                 .offset(y: cardShown ? 0 : 60)
                 .opacity(cardShown ? 1 : 0)
+                .zIndex(3)
         }
     }
 
     private var starsRow: some View {
-        HStack(alignment: .center, spacing: 6) {
+        HStack(alignment: .center, spacing: 4) {
             ForEach(0..<3, id: \.self) { index in
                 let won: Bool = index < shownStars
+                let side: CGFloat = index == 1 ? 110 : 86
                 Image(won ? "star_won" : "star_empty")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: index == 1 ? 92 : 72, height: index == 1 ? 92 : 72)
+                    .frame(width: side, height: side)
                     .scaleEffect(won ? 1.0 : 0.82)
-                    .offset(y: index == 1 ? -14 : 0)
+                    .offset(y: index == 1 ? -16 : 0)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(stars) of 3"))
     }
 
-    /// Floors from the top down in the stack; only the built ones are shown,
-    /// so the house grows up from the pavement.
-    private func house(tile: CGFloat) -> some View {
-        let count: Int = houseTiles.count
-        return VStack(spacing: 0) {
-            ForEach(0..<count, id: \.self) { row in
-                // row 0 is the top floor.
-                let floorIndex: Int = count - 1 - row
-                if floorIndex < builtFloors {
-                    Image(houseTiles[floorIndex])
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: tile, height: tile)
-                        .transition(
-                            .asymmetric(
-                                insertion: .offset(x: 0, y: -tile * 0.9).combined(with: .opacity),
-                                removal: .opacity
-                            )
-                        )
+    // MARK: Street
+
+    /// The plots around the new house, as on the home street: two built neighbours on the left, the new house
+    /// in the middle (it builds up floor by floor), the next building site with its crane on the right.
+    /// The pavement sits just above the result card.
+    private var street: some View {
+        GeometryReader { geometry in
+            let size: CGSize = geometry.size
+            let ground: CGFloat = max(0, size.height - 30)
+            let tile: CGFloat = streetTile(width: size.width, ground: ground)
+            let up: CGFloat = StreetPlotView.above(tile: tile)
+            let plots: [WinPlot] = plotLayout(width: size.width, tile: tile)
+            let mid: Int = streetCentre
+
+            ZStack(alignment: .topLeading) {
+                WinPavement()
+                    .frame(width: size.width, height: 34)
+                    .offset(y: ground - 2)
+
+                Image("fx_glow")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: tile * 3.2, height: tile * 3.2)
+                    .opacity(builtFloors > 0 ? 0.75 : 0.0)
+                    .position(x: size.width / 2, y: ground - tile * 1.6)
+
+                ForEach(plots) { plot in
+                    plotView(plot.id, tile: tile)
+                        .mask(alignment: .bottom) {
+                            Rectangle()
+                                .frame(height: plot.id == mid ? revealHeight(tile: tile) : up + StreetPlotView.below)
+                        }
+                        .offset(x: plot.x, y: ground - up)
+                        .zIndex(plot.id == mid + 1 ? 1 : 0)
                 }
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// The plot of the new house (the level number, kept on the street).
+    private var streetCentre: Int {
+        return min(RowhouseStreet.plotCount, max(1, houseNumber))
+    }
+
+    @ViewBuilder
+    private func plotView(_ id: Int, tile: CGFloat) -> some View {
+        let mid: Int = streetCentre
+        let plotStars: Int = id == mid ? stars : (streetStars[id] ?? 3)
+        if id > mid + 1 {
+            // Further down the street: an unbuilt silhouette (and no second Mittens).
+            StreetPlotView(id: id, tile: tile, currentLevel: mid, stars: 0, skin: skin)
+        } else {
+            // Built up to the new house, the crane on the next plot.
+            StreetPlotView(id: id, tile: tile, currentLevel: mid + 1, stars: plotStars, skin: skin)
+        }
+    }
+
+    /// Plot ids and their left edges, the new house centred on the screen.
+    private func plotLayout(width: CGFloat, tile: CGFloat) -> [WinPlot] {
+        let mid: Int = streetCentre
+        let midWidth: CGFloat = plotWidth(mid, tile: tile)
+        var result: [WinPlot] = []
+        let midX: CGFloat = (width - midWidth) / 2
+        result.append(WinPlot(id: mid, x: midX))
+        var left: CGFloat = midX
+        var id: Int = mid - 1
+        while id >= 1 && left > 0 {
+            left -= plotWidth(id, tile: tile)
+            result.append(WinPlot(id: id, x: left))
+            id -= 1
+        }
+        var right: CGFloat = midX + midWidth
+        id = mid + 1
+        while id <= RowhouseStreet.plotCount && right < width {
+            result.append(WinPlot(id: id, x: right))
+            right += plotWidth(id, tile: tile)
+            id += 1
+        }
+        return result
+    }
+
+    private func plotWidth(_ id: Int, tile: CGFloat) -> CGFloat {
+        return CGFloat(RowhouseStreet.plotWidth(id, tile: Double(tile)))
+    }
+
+    /// As large as the design (about 4.5 plots across) while the tallest house still clears the stars.
+    private func streetTile(width: CGFloat, ground: CGFloat) -> CGFloat {
+        let mid: Int = streetCentre
+        var tallest: CGFloat = 2
+        for id in (mid - 2)...(mid + 1) where id >= 1 && id <= RowhouseStreet.plotCount {
+            let house: StreetHouse = RowhouseStreet.houseOf(id)
+            let floors: CGFloat = house.landmark != nil ? 3.7 : CGFloat(house.storeys) + 0.4
+            tallest = max(tallest, floors)
+        }
+        let byHeight: CGFloat = (ground + 50) / tallest
+        return max(48, min(86, width / 4.6, byHeight))
+    }
+
+    /// How much of the new house's plot shows, from the bottom: the pavement, then floor by floor.
+    private func revealHeight(tile: CGFloat) -> CGFloat {
+        let full: CGFloat = StreetPlotView.above(tile: tile) + StreetPlotView.below
+        let steps: Int = houseTiles.count
+        if steps == 0 || builtFloors >= steps { return full }
+        let house: StreetHouse = RowhouseStreet.houseOf(streetCentre)
+        let height: CGFloat = house.landmark != nil ? tile * 3.7 : tile * (CGFloat(house.storeys) + 0.5)
+        return StreetPlotView.below + height * CGFloat(builtFloors) / CGFloat(steps)
     }
 
     private var resultCard: some View {
@@ -254,11 +339,6 @@ struct WinScreen: View {
 
     // MARK: Motion
 
-    private func tileSize(available: CGFloat) -> CGFloat {
-        let count: CGFloat = CGFloat(max(houseTiles.count, 1))
-        return min(96, available / count)
-    }
-
     private func runIntro() async {
         if reduceMotion {
             shownStars = stars
@@ -303,6 +383,29 @@ struct WinScreen: View {
             shownCoins = target * step / steps
         }
         shownCoins = coins
+    }
+}
+
+/// One plot of the win street and its left edge.
+private struct WinPlot: Identifiable {
+    let id: Int
+    let x: CGFloat
+}
+
+/// The pavement strip under the plots (as StreetScreen's, which is private there).
+private struct WinPavement: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(streetRGB(25, 12, 50, 0.35)).frame(height: 7).offset(y: 3)
+            Rectangle()
+                .fill(LinearGradient(colors: [streetRGB(243, 220, 200), streetRGB(196, 154, 156)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: 27)
+            Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1.5)
+            Rectangle().fill(streetRGB(110, 60, 90, 0.28)).frame(height: 1.2).offset(y: 13)
+            Rectangle().fill(streetRGB(123, 90, 120)).frame(height: 7).offset(y: 27)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

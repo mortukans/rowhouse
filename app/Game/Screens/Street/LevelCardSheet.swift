@@ -51,7 +51,7 @@ struct LevelCardSheet: View {
                 // home.replay / home.play
                 GlossyButton(model.isReplay ? "Play again" : "Play",
                              color: .primary,
-                             height: .short,
+                             height: .tall,
                              icon: nil,
                              subtitle: nil,
                              badge: nil,
@@ -67,8 +67,8 @@ struct LevelCardSheet: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(minHeight: 64)
-        .padding(.vertical, 12)
+        .frame(minHeight: 48)
+        .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 22)
                 .fill(RH.creamDeep)

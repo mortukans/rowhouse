@@ -171,14 +171,71 @@ final class OnboardingModel: ObservableObject {
               scene.houseLayer.childNode(withName: "hint") == nil else { return }
         let target: OnboardingBoards.Target = OnboardingBoards.target(step: step)
         let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
-        let node: SKNode = scene.pieceNode(piece, size: scene.cell, light: 0)
-        node.name = "hint"
-        node.alpha = 0.68
-        node.zPosition = 70
-        node.position = scene.pieceCentre(shape, row: target.row, column: target.column)
+        // One holder named "hint" (the scene removes it by name on touch): the pulsing ghost houses,
+        // and over them a steady white outline around the gap, like the drag ghost.
+        let holder = SKNode()
+        holder.name = "hint"
+        holder.zPosition = 70
+        holder.position = scene.pieceCentre(shape, row: target.row, column: target.column)
+        let houses: SKNode = scene.pieceNode(piece, size: scene.cell, light: 0)
+        houses.alpha = 0.68
         let pulse = SKAction.repeatForever(.sequence([.fadeAlpha(to: 0.82, duration: 0.6), .fadeAlpha(to: 0.54, duration: 0.6)]))
-        node.run(pulse, withKey: "pulse")
-        scene.houseLayer.addChild(node)
+        houses.run(pulse, withKey: "pulse")
+        holder.addChild(houses)
+        let outline = SKShapeNode(path: Self.hintOutlinePath(shape, cell: scene.cell))
+        outline.strokeColor = UIColor(white: 1, alpha: 0.92)
+        outline.fillColor = .clear
+        outline.lineWidth = 2.2
+        outline.lineCap = .round
+        outline.lineJoin = .round
+        outline.isAntialiased = true
+        outline.zPosition = 5
+        holder.addChild(outline)
+        scene.houseLayer.addChild(holder)
+    }
+
+    /// The outer edge of the target cells, around the piece's own middle (the same frame pieceNode uses:
+    /// a cell spans x (column - width/2) * cell ... +cell, y (height/2 - row - 1) * cell ... +cell).
+    /// A full rectangle gets one rounded rect; other shapes get their outer edge segments.
+    private static func hintOutlinePath(_ shape: RowhouseEngine.Shape, cell s: CGFloat) -> CGPath {
+        let inset: CGFloat = 1
+        let halfW: CGFloat = CGFloat(shape.width) / 2 * s
+        let halfH: CGFloat = CGFloat(shape.height) / 2 * s
+        if shape.cells.count == shape.width * shape.height {
+            let rect = CGRect(x: -halfW + inset, y: -halfH + inset, width: halfW * 2 - inset * 2, height: halfH * 2 - inset * 2)
+            let radius: CGFloat = min(4, rect.width / 2, rect.height / 2)
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        }
+        var filled = Set<Int>()
+        for part in shape.cells { filled.insert(part.row * 64 + part.column) }
+        func has(_ row: Int, _ column: Int) -> Bool {
+            guard row >= 0, column >= 0 else { return false }
+            return filled.contains(row * 64 + column)
+        }
+        let path = CGMutablePath()
+        for part in shape.cells {
+            let left: CGFloat = CGFloat(part.column) * s - halfW
+            let right: CGFloat = left + s
+            let top: CGFloat = halfH - CGFloat(part.row) * s
+            let bottom: CGFloat = top - s
+            if !has(part.row - 1, part.column) {
+                path.move(to: CGPoint(x: left + inset, y: top - inset))
+                path.addLine(to: CGPoint(x: right - inset, y: top - inset))
+            }
+            if !has(part.row + 1, part.column) {
+                path.move(to: CGPoint(x: left + inset, y: bottom + inset))
+                path.addLine(to: CGPoint(x: right - inset, y: bottom + inset))
+            }
+            if !has(part.row, part.column - 1) {
+                path.move(to: CGPoint(x: left + inset, y: top - inset))
+                path.addLine(to: CGPoint(x: left + inset, y: bottom + inset))
+            }
+            if !has(part.row, part.column + 1) {
+                path.move(to: CGPoint(x: right - inset, y: top - inset))
+                path.addLine(to: CGPoint(x: right - inset, y: bottom + inset))
+            }
+        }
+        return path
     }
 
     /// `UI.hand` in ui.js: from the middle tray slot to just under the target, where the finger is when the

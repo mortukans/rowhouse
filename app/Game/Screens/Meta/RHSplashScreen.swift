@@ -27,8 +27,6 @@ struct RHSplashScreen: View {
             MetaBackdrop(image: "bg_splash")
 
             VStack(spacing: 0) {
-                Spacer(minLength: 24)
-
                 Image("logo")
                     .resizable()
                     .scaledToFit()
@@ -37,6 +35,7 @@ struct RHSplashScreen: View {
                     .scaleEffect((appeared || reduceMotion) ? 1.0 : 0.92)
                     .opacity(appeared ? 1.0 : 0.0)
                     .accessibilityLabel("Rowhouse") // app.name
+                    .padding(.top, 30)
 
                 MetaSign("Block Puzzle") // app.sub
                     .padding(.top, 10)
@@ -48,9 +47,8 @@ struct RHSplashScreen: View {
                     .scaledToFit()
                     .frame(height: 240)
                     .rotationEffect(.degrees(reduceMotion ? 0 : (waving ? 2.5 : -2.5)), anchor: .bottom)
-                    .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 8)
-
-                Spacer(minLength: 16)
+                    .shadow(color: RH.hex("#140828").opacity(0.4), radius: 10, x: 0, y: 8)
+                    .padding(.bottom, 28)
 
                 HStack(spacing: 0) {
                     ForEach(0..<houseColors.count, id: \.self) { (index: Int) in
@@ -58,7 +56,7 @@ struct RHSplashScreen: View {
                         Image("h\(houseColors[index])S\(lit ? 1 : 0)")
                             .resizable()
                             .scaledToFit()
-                            .shadow(color: lit ? RH.bulbOn.opacity(0.7) : Color.clear, radius: lit ? 8 : 0)
+                            .shadow(color: lit ? RH.bulbOn.opacity(0.45) : Color.clear, radius: lit ? 4 : 0)
                             .scaleEffect((lit || reduceMotion) ? 1.0 : 0.96, anchor: .bottom)
                     }
                 }
@@ -71,7 +69,8 @@ struct RHSplashScreen: View {
                     .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 2)
                     .padding(.top, 18)
 
-                Spacer(minLength: 28)
+                // Fixed, so the one flexible spacer (sign → mayor) takes all the slack, as in the mockup.
+                Color.clear.frame(height: 44)
             }
         }
         .task {

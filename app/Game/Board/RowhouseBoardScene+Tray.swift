@@ -1,3 +1,4 @@
+import CoreImage
 import SpriteKit
 import UIKit
 
@@ -89,10 +90,47 @@ extension RowhouseBoardScene {
     /// (width - 24) / 3, from x = 12, as trayPos in game.js.
     var slotSpan: CGFloat { return (size.width - 24) / 3 }
 
+    /// Cell size of a piece in the tray: at most 30 points, with air around it in the well. Never under about 26 points
+    /// a cell while it still fits its well, so long pieces do not look tiny.
     func traySize(_ shape: RowhouseEngine.Shape) -> CGFloat {
-        return min(
-            cell * BoardTokens.trayScaleMax, (trayFrame.height - 14) / CGFloat(shape.height),
-            (slotSpan - 14) / CGFloat(shape.width), 34)
+        let high: CGFloat = CGFloat(shape.height)
+        let wide: CGFloat = CGFloat(shape.width)
+        let fitted: CGFloat = min(
+            cell * BoardTokens.trayScaleMax, (trayFrame.height - 24) / high,
+            (slotSpan - 14) / wide, 30)
+        let lowest: CGFloat = min(26, (trayFrame.height - 12) / high, (slotSpan - 6) / wide)
+        return max(fitted, lowest)
+    }
+
+    /// One soft plum shadow (#140828 at 25%) for the whole piece, blurred, 10 points under it. Drawn around the
+    /// piece's own middle at `size` points a cell, as pieceNode.
+    func softShadow(_ shape: RowhouseEngine.Shape, size: CGFloat) -> SKNode {
+        let radius: CGFloat = 9
+        let path = CGMutablePath()
+        for part in shape.cells {
+            let rect = CGRect(
+                x: (CGFloat(part.column) - CGFloat(shape.width) / 2) * size,
+                y: (CGFloat(shape.height) / 2 - CGFloat(part.row) - 1) * size,
+                width: size, height: size)
+            path.addRect(rect)
+        }
+        let fill = SKShapeNode(path: path)
+        fill.fillColor = SKColor(red: 0.078, green: 0.031, blue: 0.157, alpha: 0.25)
+        fill.strokeColor = .clear
+        fill.lineWidth = 0
+        let blur = SKEffectNode()
+        blur.filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
+        blur.shouldEnableEffects = true
+        blur.shouldRasterize = true
+        // A clear margin, so the blur is not cut at the edges of the shape.
+        let margin = SKSpriteNode(
+            color: .clear,
+            size: CGSize(width: CGFloat(shape.width) * size + radius * 6, height: CGFloat(shape.height) * size + radius * 6))
+        blur.addChild(margin)
+        blur.addChild(fill)
+        blur.position = CGPoint(x: 0, y: -10)
+        blur.zPosition = -1
+        return blur
     }
 
     func trayCentre(_ slot: Int) -> CGPoint {

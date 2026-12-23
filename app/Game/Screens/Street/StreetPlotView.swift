@@ -23,6 +23,28 @@ struct StreetStarShape: Shape {
     }
 }
 
+/// Outline of a house for the building site: straight walls with a gable roof on top.
+/// `roofFraction` is the share of the height taken by the roof. Bottom corners slightly rounded.
+struct StreetPlotOutlineShape: Shape {
+    let roofFraction: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let roof: CGFloat = rect.height * min(0.6, max(0, roofFraction))
+        let eave: CGFloat = rect.minY + roof
+        let r: CGFloat = min(8, rect.width / 4, (rect.height - roof) / 4)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: eave))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - r), control: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: eave))
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// One plot of the home street. Everything is placed from the plot's left edge (x)
 /// and the street ground line (y = 0), exactly as street.js draws it; the frame reaches
 /// `StreetPlotView.above` points above the ground and `below` points under it.
@@ -190,11 +212,12 @@ struct StreetPlotView: View {
 
     private func buildingSite(width w: CGFloat) -> some View {
         let s: CGFloat = tile
-        let shape = RoundedRectangle(cornerRadius: 10)
+        let shape = StreetPlotOutlineShape(roofFraction: 0.26)
         return ZStack(alignment: .topLeading) {
             place(shape.fill(streetRGB(255, 226, 160, 0.16))
-                    .overlay(shape.stroke(streetRGB(255, 240, 200, 0.95), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))),
-                  x: 3, y: -s * 2.1, w: w - 6, h: s * 2.1)
+                    .overlay(shape.stroke(streetRGB(255, 240, 200, 0.95),
+                                          style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [6, 5]))),
+                  x: 3, y: -s * 2.3, w: w - 6, h: s * 2.3)
             place(sprite("crane"), x: w / 2 - s * 0.8, y: -s * 1.44, w: s * 1.5, h: s * 1.5)
         }
     }

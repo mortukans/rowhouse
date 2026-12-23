@@ -57,6 +57,10 @@ final class RowhouseBoardModel: ObservableObject {
     @Published private(set) var helperTick = 0
     /// The level could not be loaded: the view shows a message and a way back to the street.
     @Published private(set) var loadFailed = false
+    /// True while the piece in the hand would light up a street where it is held (Mittens cheers).
+    @Published private(set) var isLinePreview = false
+    /// The board with its stone frame, in the scene view's own coordinates (top left). Zero before the first layout.
+    @Published private(set) var boardFrame: CGRect = .zero
 
     /// The board that last took the helper bridge, so an old board leaving cannot unhook a new one.
     private static var bridgeOwner: ObjectIdentifier?
@@ -228,6 +232,18 @@ final class RowhouseBoardModel: ObservableObject {
         scene.onLayout = { [weak self] (frames: [CGRect]) in
             guard let model = self else { return }
             Task { @MainActor in model.slotFrames = frames }
+        }
+        scene.onBoardFrame = { [weak self] (frame: CGRect) in
+            guard let model = self else { return }
+            Task { @MainActor in
+                if model.boardFrame != frame { model.boardFrame = frame }
+            }
+        }
+        scene.onLinePreview = { [weak self] (isOn: Bool) in
+            guard let model = self else { return }
+            Task { @MainActor in
+                if model.isLinePreview != isOn { model.isLinePreview = isOn }
+            }
         }
         self.scene = scene
         read(state)

@@ -81,7 +81,7 @@ struct ClassicOverScreen: View {
                 HStack(spacing: 12) {
                     if canDouble {
                         // Says what you get before the tap: +N coins for watching an ad (shop.freeSub wording).
-                        GlossyButton("+\(bonusCoins)", color: .cream, height: .short, icon: "coin", subtitle: "Watch an ad", badge: nil, action: onDouble)
+                        GlossyButton("+\(bonusCoins)", color: .cream, height: .short, icon: "ic_ad", trailingIcon: "coin", subtitle: nil, badge: nil, action: onDouble)
                             .accessibilityLabel(Text("Watch an ad for \(bonusCoins) coins"))
                     }
                     // over.home

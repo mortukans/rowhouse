@@ -76,9 +76,17 @@ struct RowhouseSettingsSheet: View {
                     if let onTerms = onTerms {
                         button("Terms", action: onTerms) // set.terms
                     }
-                    button("Restore", action: onRestore) // pass.restore (the prototype uses it here)
+                    if !restoreIsAlone {
+                        button("Restore", action: onRestore) // pass.restore (the prototype uses it here)
+                    }
                 }
                 .padding(.top, 18)
+
+                if restoreIsAlone {
+                    // An odd count would leave Restore half-width on its own row: full width instead.
+                    button("Restore", action: onRestore) // pass.restore
+                        .padding(.top, 12)
+                }
 
                 Text("Version \(version)") // set.ver
                     .font(RH.font(14, .semibold))
@@ -86,6 +94,16 @@ struct RowhouseSettingsSheet: View {
                     .padding(.top, 16)
             }
         }
+    }
+
+    /// How to play, the optional links and Restore: with an odd count Restore goes full width under the grid.
+    private var restoreIsAlone: Bool {
+        var count: Int = 2
+        if onHelp != nil { count += 1 }
+        if onPrivacy != nil { count += 1 }
+        if onAdChoices != nil { count += 1 }
+        if onTerms != nil { count += 1 }
+        return count % 2 == 1
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> GlossyButton {

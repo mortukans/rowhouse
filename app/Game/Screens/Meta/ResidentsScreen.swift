@@ -42,7 +42,8 @@ struct ResidentsScreen: View {
 
     var body: some View {
         ZStack {
-            MetaBackdrop(image: "bg_home_1_night", dim: 0.45)
+            // Moved down so the moon of the picture is not beside "N of 12 have moved in".
+            MetaBackdrop(image: "bg_home_1_night", dim: 0.45, offsetY: 60)
 
             VStack(spacing: 0) {
                 MetaHeader(title: "Residents", coins: coins, onCoins: onCoins) // res.title
@@ -128,12 +129,29 @@ struct ResidentsScreen: View {
 }
 
 /// The arched window with a resident in it (style.css .wn and .wn.off).
+/// `spills`: the bust comes out over the bottom rim (the resident card), instead of being cut flat.
 struct ResidentWindow: View {
     let portrait: String
     let movedIn: Bool
+    var spills: Bool = false
+
+    init(portrait: String, movedIn: Bool, spills: Bool = false) {
+        self.portrait = portrait
+        self.movedIn = movedIn
+        self.spills = spills
+    }
 
     var body: some View {
-        let shape = MetaArch(topRatio: 0.46, bottomRadius: 12)
+        if spills && movedIn {
+            spillingWindow
+        } else {
+            framedWindow
+        }
+    }
+
+    private var shape: MetaArch { return MetaArch(topRatio: 0.46, bottomRadius: 12) }
+
+    private var framedWindow: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
                 if movedIn {
@@ -169,6 +187,32 @@ struct ResidentWindow: View {
         .overlay(shape.stroke(RH.hex("#784628").opacity(0.35), lineWidth: 1.5).padding(4))
         .aspectRatio(1.0 / 1.02, contentMode: .fit)
     }
+
+    /// Glass and rim first, then the bust on top, masked by the same arch reaching 8% below the window.
+    private var spillingWindow: some View {
+        GeometryReader { geo in
+            let size: CGSize = geo.size
+            let extra: CGFloat = size.height * 0.08
+            ZStack(alignment: .top) {
+                MetaWarmGlass()
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(shape)
+                    .overlay(shape.stroke(RH.cream, lineWidth: 5))
+                    .overlay(shape.stroke(RH.hex("#784628").opacity(0.35), lineWidth: 1.5).padding(4))
+                Image(portrait)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size.width * 0.92)
+                    .frame(width: size.width, height: size.height + extra, alignment: .bottom)
+                    .mask {
+                        MetaArch(topRatio: 0.46, bottomRadius: 0)
+                            .frame(width: size.width, height: size.height + extra)
+                    }
+            }
+            .frame(width: size.width, height: size.height, alignment: .top)
+        }
+        .aspectRatio(1.0 / 1.02, contentMode: .fit)
+    }
 }
 
 struct ResidentTile: View {
@@ -178,7 +222,7 @@ struct ResidentTile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: 0) {
                 ResidentWindow(portrait: resident.portrait, movedIn: movedIn)
                 Text(movedIn ? resident.name : "?")
                     .font(RH.font(movedIn && resident.name.count > 8 ? 16 : 20, .heavy))

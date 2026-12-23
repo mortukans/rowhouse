@@ -64,10 +64,10 @@ struct DailyScreen: View {
 
     var body: some View {
         ZStack {
-            MetaBackdrop(image: "bg_home_3_night", dim: 0.35)
+            MetaBackdrop(image: "bg_home_3_night", dim: 0.35, tint: RH.bg)
 
             VStack(spacing: 0) {
-                MetaHeader(title: "Daily Block", coins: coins, onCoins: onCoins) // daily.title
+                MetaHeader(title: "Daily Block", coins: coins, onCoins: onCoins, bunting: true) // daily.title
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 18) {
@@ -78,7 +78,7 @@ struct DailyScreen: View {
                             doneDays: doneDays,
                             leadingBlanks: leadingBlanks
                         )
-                        .padding(.top, 34)
+                        .padding(.top, 12)
 
                         if playedToday {
                             GlossyButton("Play it again", color: .cream, height: .tall, icon: nil, subtitle: nil, badge: nil, action: onPlay) // daily.again
@@ -138,7 +138,7 @@ struct DailyCalendarHouse: View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 DailyRoof()
-                    .frame(height: 44)
+                    .frame(height: 60)
                     .padding(.horizontal, -10)
                 Capsule()
                     .fill(LinearGradient(colors: [RH.hex("#FFF6E6"), RH.hex("#E0BFA6")], startPoint: .top, endPoint: .bottom))
@@ -152,7 +152,7 @@ struct DailyCalendarHouse: View {
             VStack(spacing: 10) {
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(0..<leadingBlanks, id: \.self) { (_: Int) in
-                        Color.clear.aspectRatio(1.0 / 0.98, contentMode: .fit)
+                        Color.clear.aspectRatio(1.0 / 1.12, contentMode: .fit)
                     }
                     ForEach(1...max(1, daysInMonth), id: \.self) { (day: Int) in
                         DailyWindow(
@@ -227,11 +227,10 @@ struct DailyWindow: View {
         let shape = MetaArch(topRatio: 0.4, bottomRadius: 5)
         ZStack {
             if isLit {
-                RadialGradient(
-                    gradient: Gradient(colors: [RH.hex("#FFF3B4"), RH.hex("#FFBE3C")]),
-                    center: UnitPoint(x: 0.5, y: 0.65),
-                    startRadius: 0,
-                    endRadius: 34
+                LinearGradient(
+                    colors: [RH.hex("#FFE280"), RH.hex("#FFAA30")],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
             } else {
                 MetaNightGlass()
@@ -251,7 +250,7 @@ struct DailyWindow: View {
         )
         .shadow(color: isLit ? RH.hex("#FFBE50").opacity(0.6) : Color.clear, radius: isLit ? 8 : 0)
         .opacity(isFuture ? 0.6 : 1.0)
-        .aspectRatio(1.0 / 0.98, contentMode: .fit)
+        .aspectRatio(1.0 / 1.12, contentMode: .fit)
         .accessibilityLabel("\(day)")
     }
 

@@ -62,6 +62,12 @@ struct TwistCardSheet: View {
         Sheet(title: "Something new", signColor: .green, onClose: nil) {
             VStack(spacing: 0) {
                 ZStack {
+                    // Soft plum floor shadow under the picture.
+                    Ellipse()
+                        .fill(Color(red: 0.42, green: 0.25, blue: 0.48).opacity(0.22))
+                        .frame(width: 92, height: 16)
+                        .blur(radius: 3)
+                        .offset(y: 50)
                     Image(picture)
                         .resizable()
                         .scaledToFit()

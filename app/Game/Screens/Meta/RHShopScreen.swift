@@ -79,10 +79,10 @@ struct RHShopScreen: View {
 
     var body: some View {
         ZStack {
-            MetaBackdrop(image: "bg_home_3_day", dim: 0.3)
+            MetaBackdrop(image: "bg_home_3_day", dim: 0.45, tint: RH.bg)
 
             VStack(spacing: 0) {
-                MetaHeader(title: "Shop", coins: coins, onCoins: onCoins) // shop.title
+                MetaHeader(title: "Shop", coins: coins, onCoins: onCoins, bunting: true) // shop.title
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) {
@@ -92,7 +92,7 @@ struct RHShopScreen: View {
                         }
 
                         MetaSectionTitle(title: "Coins") // shop.coins
-                            .padding(.top, 8)
+                            .padding(.top, 4)
                         LazyVGrid(columns: columns, spacing: 12) {
                             CoinPackTile(image: "coins_s", amount: 600, name: "Purse", price: smallPackPrice, popular: false) { // shop.pack1
                                 onBuy(.coinsSmall)
@@ -116,7 +116,7 @@ struct RHShopScreen: View {
                         }
 
                         MetaSectionTitle(title: "Window lights", subtitle: "Change the glow of every window") // shop.lights, shop.lightsSub
-                            .padding(.top, 10)
+                            .padding(.top, 4)
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(RHSkin.allCases) { (skin: RHSkin) in
                                 SkinTile(
