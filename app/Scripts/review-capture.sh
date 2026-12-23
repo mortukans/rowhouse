@@ -30,9 +30,10 @@ TEST_TIME_LIMIT=900                      # seconds per UI test (xcodebuild allow
 # Endless (Classic) needs a tap on the Street, so it is not in this list: its [PERF] lines come from test06
 # if the UI test passes -perflog (see the note written into performance-raw.txt).
 PERF_RUNS="
-level-001 60 -uitest -startLevel 1 -autoplay -perflog -adlog
-level-140 60 -uitest -startLevel 140 -autoplay -perflog -adlog
-level-300 60 -uitest -startLevel 300 -autoplay -perflog -adlog
+level-001 60 -preview -screen play -level 1 -moves 0 -autoplay -perflog
+level-140 60 -preview -screen play -level 140 -moves 0 -autoplay -perflog
+level-300 60 -preview -screen play -level 300 -moves 0 -autoplay -perflog
+classic-5min 330 -preview -screen classic -moves 0 -autoplay -perflog
 "
 
 BUNDLE_ID="lv.rowhouse.app"
