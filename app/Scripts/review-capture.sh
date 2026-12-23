@@ -48,6 +48,22 @@ TYPES_440="iPhone 16 Pro Max|iPhone 17 Pro Max"
 OUT="${OUT:-out}"
 RECORD_VIDEOS="${RECORD_VIDEOS:-true}"
 APP="${APP:-}"
+# PART: all | smoke | screens | videos | perf   (the Mac mini splits the run to stay under 2 h)
+PART="${PART:-all}"
+# VIDEO_TESTS: optional subset of method names (space separated) for PART=videos
+VIDEO_TESTS="${VIDEO_TESTS:-}"
+# SIM_390: optional existing 390 simulator id (not created, not deleted here)
+SIM_390="${SIM_390:-}"
+FAILS=0
+fail() { FAILS=$((FAILS + 1)); say "FAIL: $*"; }
+CREATED=""
+cleanup() {
+  for id in $CREATED; do
+    xcrun simctl shutdown "$id" > /dev/null 2>&1 || true
+    xcrun simctl delete "$id" > /dev/null 2>&1 || true
+  done
+}
+trap cleanup EXIT
 XCTESTRUN="${XCTESTRUN:-}"
 
 mkdir -p "$OUT/screens/390" "$OUT/screens/375" "$OUT/screens/440" "$OUT/video" "$OUT/logs/crashes"
@@ -103,7 +119,8 @@ make_sim() {
   pick=$(pick_device "$list") || { say "No device type for $label (tried: $list)"; return 1; }
   type=$(echo "$pick" | cut -d'|' -f1); runtime=$(echo "$pick" | cut -d'|' -f2)
   tname=$(echo "$pick" | cut -d'|' -f3); rname=$(echo "$pick" | cut -d'|' -f4)
-  SIM_UDID=$(xcrun simctl create "Review $label $tname" "$type" "$runtime") || { say "simctl create failed for $label"; return 1; }
+  SIM_UDID=$(xcrun simctl create "Review $label $tname $$" "$type" "$runtime") || { say "simctl create failed for $label"; return 1; }
+  CREATED="$CREATED $SIM_UDID"
   SIM_DESC="$tname, $rname"
   say "Simulator $label: $SIM_DESC ($SIM_UDID)"
   echo "$label | $SIM_DESC | $SIM_UDID" >> "$LOGS/simulators-used.txt"
@@ -148,9 +165,11 @@ shoot() {
   [ -n "$first" ] && say "pixel size: $(sips -g pixelWidth -g pixelHeight "$first" 2>/dev/null | awk '/pixel/{printf "%s ", $2}')"
 }
 
-xcrun simctl shutdown all > /dev/null 2>&1 || true
+# (never shut down all simulators: the machine may be shared)
+want() { [ "$PART" = all ] || [ "$PART" = "$1" ]; }
 
 for SIZE in 375 440; do
+  want screens || continue
   step_start "screenshots $SIZE"
   eval "LIST=\$TYPES_$SIZE"
   if make_sim "$SIZE" "$LIST"; then
@@ -164,7 +183,10 @@ for SIZE in 375 440; do
 done
 
 step_start "screenshots 390"
-if ! make_sim 390 "$TYPES_390"; then
+if [ -n "$SIM_390" ]; then
+  SIM_UDID="$SIM_390"; SIM_DESC="given simulator $SIM_390"
+  echo "390 | $SIM_DESC" >> "$LOGS/simulators-used.txt"
+elif ! make_sim 390 "$TYPES_390"; then
   echo "No 390 x 844 simulator could be made on this runner (tried: $TYPES_390)" > "$OUT/screens/390/NOT-CAPTURED.txt"
   say "Stopping: no 390 simulator for screenshots, videos and logs."
   exit 1
@@ -172,7 +194,13 @@ fi
 UDID="$SIM_UDID"
 DEVICE_390="$SIM_DESC"
 boot_sim "$UDID"
-shoot "$UDID" "$OUT/screens/390" main
+if want screens; then
+  shoot "$UDID" "$OUT/screens/390" main
+elif [ "$PART" = smoke ]; then
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" -preview -screen street < /dev/null > /dev/null 2>&1 || fail "smoke launch"
+  sleep 8
+  xcrun simctl io "$UDID" screenshot "$OUT/screens/390/smoke-street.png" < /dev/null > /dev/null 2>&1 || fail "smoke screenshot"
+fi
 step_end
 
 # ---------------------------------------------------------------- console log (videos + speed pass)
@@ -187,7 +215,19 @@ step_end
 # ---------------------------------------------------------------- videos (UI tests)
 UITESTS_LOG="$LOGS/uitests.txt"
 : > "$UITESTS_LOG"
-if [ "$RECORD_VIDEOS" != "true" ]; then
+if [ "$PART" = smoke ]; then
+  xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/video/smoke.mp4" < /dev/null > "$LOGS/record-smoke.txt" 2>&1 &
+  REC_PID=$!
+  sleep 3
+  xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" -uitest -startLevel 5 -autoplay -perflog -adlog < /dev/null > /dev/null 2>&1 || fail "smoke video launch"
+  sleep 20
+  kill -INT "$REC_PID" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$REC_PID" 2>/dev/null || break; sleep 2; done
+  wait "$REC_PID" 2>/dev/null || true
+  [ -s "$OUT/video/smoke.mp4" ] || fail "smoke video empty"
+elif ! want videos; then
+  say "Videos not in this part ($PART)."
+elif [ "$RECORD_VIDEOS" != "true" ]; then
   say "Videos skipped (record_videos = false)."
   echo "Videos not recorded: record_videos was false for this run." > "$OUT/video/NOT-RECORDED.txt"
 elif [ -z "$XCTESTRUN" ] || [ ! -f "$XCTESTRUN" ]; then
@@ -196,6 +236,7 @@ elif [ -z "$XCTESTRUN" ] || [ ! -f "$XCTESTRUN" ]; then
 else
   echo "$TESTS" | while read -r METHOD VIDEO; do
     [ -z "$METHOD" ] && continue
+    if [ -n "$VIDEO_TESTS" ]; then case " $VIDEO_TESTS " in *" $METHOD "*) ;; *) continue ;; esac; fi
     step_start "video $VIDEO ($METHOD)"
     if [ "$METHOD" = "test01FirstStart" ]; then
       xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1 || true
@@ -236,10 +277,17 @@ else
     step_end
   done
   grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" "$UITESTS_LOG" | sort -u > "$LOGS/uitests-summary.txt" || true
+  # The loop above runs in a subshell: check its results here.
+  for PAIR in $(echo "$TESTS" | awk 'NF==2{print $1":"$2}'); do
+    M=${PAIR%%:*}; V=${PAIR#*:}
+    if [ -n "$VIDEO_TESTS" ]; then case " $VIDEO_TESTS " in *" $M "*) ;; *) continue ;; esac; fi
+    [ -s "$OUT/video/$V" ] || fail "no video $V"
+  done
 fi
 
 # ---------------------------------------------------------------- speed pass
 step_start "speed pass"
+want perf || PERF_RUNS=""
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1 || true
 echo "$PERF_RUNS" | while read -r LABEL SECS ARGS; do
   [ -z "$LABEL" ] && continue
@@ -326,5 +374,8 @@ fi
 step_end
 
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1 || true
-say "All captures done in $(( $(date +%s) - START_ALL )) s"
-exit 0
+if want screens; then
+  [ -n "$(ls "$OUT/screens/390"/*.png 2>/dev/null)" ] || fail "no 390 screenshots"
+fi
+say "All captures done in $(( $(date +%s) - START_ALL )) s, failures: $FAILS"
+[ "$FAILS" -eq 0 ]
