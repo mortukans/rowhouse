@@ -210,6 +210,34 @@ elif [ "$PART" = smoke ]; then
 fi
 step_end
 
+# ---------------------------------------------------------------- diag: why do preview boards freeze? (R02)
+if [ "$PART" = diag ]; then
+  mkdir -p "$OUT/diag"
+  xcrun simctl spawn "$UDID" log stream --style compact --level debug \
+    --predicate "process == \"$PROCESS_NAME\"" > "$LOGS/diag-console.txt" 2>&1 &
+  DLOG=$!
+  sleep 3
+  for CASE in "play1|-screen play -level 1 -moves 0" "pause|-screen pause" "lost|-screen lost" "c140|-screen play -level 140 -moves 0"; do
+    NAME=${CASE%%|*}; ARGS=${CASE#*|}
+    say "diag $NAME: $ARGS"
+    echo "[DIAG] start $NAME $(date '+%H:%M:%S')" >> "$LOGS/diag-marks.txt"
+    xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1 || true
+    # shellcheck disable=SC2086
+    xcrun simctl launch "$UDID" "$BUNDLE_ID" -preview $ARGS -perflog < /dev/null > /dev/null 2>&1 || fail "diag launch $NAME"
+    for T in 2 5 9 15 25; do
+      sleep $(( T - ${PREV:-0} )); PREV=$T
+      xcrun simctl io "$UDID" screenshot "$OUT/diag/$NAME-${T}s.png" < /dev/null > /dev/null 2>&1 || true
+    done
+    PREV=0
+    xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i rowhouse >> "$LOGS/diag-marks.txt" || true
+  done
+  kill "$DLOG" 2>/dev/null || true
+  grep -E "\[PERF\]|\[RESULT\]|\[ROBOT\]|Fault|fault|hang|Hang|deadlock|watchdog|error" "$LOGS/diag-console.txt" | grep -v " Db " | head -3000 > "$LOGS/diag-filtered.txt" || true
+  gzip -9 "$LOGS/diag-console.txt"
+  say "diag done"
+  exit 0
+fi
+
 # ---------------------------------------------------------------- console log (videos + speed pass)
 step_start "console log stream"
 xcrun simctl spawn "$UDID" log stream --style compact --level debug \
