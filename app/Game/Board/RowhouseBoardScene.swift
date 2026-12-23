@@ -118,6 +118,32 @@ final class RowhouseBoardScene: SKScene {
         fatalError("Not used from a file")
     }
 
+    /// Set by RowhouseSceneView. The pause starts only after the board is on screen: a board that is
+    /// paused before its first frames would stay empty (plain gray).
+    var wantsPause = false {
+        didSet { applyPause() }
+    }
+    private(set) var drawnFrames = 0
+    /// Called once, when the board is really on screen.
+    var onFirstDraw: (() -> Void)?
+
+    private func applyPause() {
+        let pause = wantsPause && drawnFrames >= 3
+        if isPaused != pause { isPaused = pause }
+    }
+
+    override func didFinishUpdate() {
+        super.didFinishUpdate()
+        if drawnFrames < 3 {
+            drawnFrames += 1
+            if drawnFrames == 3 {
+                onFirstDraw?()
+                onFirstDraw = nil
+            }
+        }
+        if wantsPause { applyPause() }
+    }
+
     override func didMove(to view: SKView) {
         // A second finger is ignored.
         view.isMultipleTouchEnabled = false

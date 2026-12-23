@@ -77,7 +77,7 @@ struct RowhouseBoardView: View {
     @ViewBuilder
     private var board: some View {
         if let scene = model.scene {
-            SpriteView(scene: scene, isPaused: isPaused, options: [.allowsTransparency, .ignoresSiblingOrder])
+            RowhouseSceneView(scene: scene, isPaused: isPaused)
                 .onGeometryChange(for: CGRect.self) { (proxy: GeometryProxy) -> CGRect in
                     proxy.frame(in: .named(BoardSpace.name))
                 } action: { (rect: CGRect) in
