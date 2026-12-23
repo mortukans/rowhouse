@@ -145,31 +145,56 @@ boot_sim() {
 
 # ---------------------------------------------------------------- screenshots
 # shoot <udid> <folder> <section: main|key>
+# R02: pictures are taken by the UI test CaptureTests (XCUIApplication.launch brings the app to the front).
+# `simctl launch` left the app "inactive" on the review Mac, and sheets opened after launch never showed.
 shoot() {
-  local udid="$1" dir="$2" section="$3" file args n=0 wait_s in_key=""
+  local udid="$1" dir="$2" section="$3" file args in_key="" wait_s list="" n=0
   while read -r file args <&3; do
     case "$file" in
       "[key]") [ "$section" = "key" ] && in_key=1 || break; continue ;;
       ""|"#"*) continue ;;
     esac
     if [ "$section" = "key" ] && [ -z "$in_key" ]; then continue; fi
-    xcrun simctl terminate "$udid" "$BUNDLE_ID" < /dev/null > /dev/null 2>&1 || true
-    # shellcheck disable=SC2086 # ARGS must split into separate launch arguments
-    xcrun simctl launch "$udid" "$BUNDLE_ID" -preview $args < /dev/null > /dev/null 2>&1 || say "launch failed: $file"
     case " $args " in
       *" -screen splash "*|*" -screen onboarding"*|*" -screen street "*|*" -screen daily "*|*" -screen residents "*|*" -screen shop "*|*" -screen settings "*) wait_s=6 ;;
       *" -screen pass"*|*" -screen gift "*|*" -screen ad"*|*" -screen levelcard "*|*" -screen residentcard "*) wait_s=6 ;;
-      *) wait_s=12 ;;    # board screens: build animation + overlay
+      *) wait_s=12 ;;
     esac
-    sleep "$wait_s"
-    xcrun simctl io "$udid" screenshot "$dir/$file.png" < /dev/null > /dev/null 2>&1 || say "screenshot failed: $file"
+    list="$list$file|$wait_s|$args;;"
     n=$((n + 1))
   done 3< "$SHOTS_FILE"
-  xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
-  say "$n screenshots in $dir"
+  say "$n pictures for $dir via CaptureTests"
+  mkdir -p "$LOGS/xcresult"
+  local res="$LOGS/xcresult/capture-$(basename "$dir")-$$.xcresult"
+  rm -rf "$res"
+  TEST_RUNNER_SHOTS="$list" xcodebuild test-without-building \
+    -xctestrun "$XCTESTRUN" -destination "id=$udid" \
+    -only-testing:"$TEST_TARGET/CaptureTests/testShots" \
+    -resultBundlePath "$res" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 3600 -maximum-test-execution-time-allowance 3600 \
+    < /dev/null > "$LOGS/capture-$(basename "$dir").txt" 2>&1 || fail "CaptureTests for $dir"
+  local att="$LOGS/att-$(basename "$dir")"
+  rm -rf "$att"; mkdir -p "$att"
+  xcrun xcresulttool export attachments --path "$res" --output-path "$att" > /dev/null 2>&1 || fail "export attachments $dir"
+  python3 - "$att" "$dir" <<'PY'
+import json, os, re, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+path = os.path.join(src, "manifest.json")
+count = 0
+if os.path.exists(path):
+    for test in json.load(open(path)):
+        for a in test.get("attachments", []):
+            m = re.match(r"shot-(.+?)(_\d+_[0-9A-Fa-f\-]+)?(\.png)?$", a.get("suggestedHumanReadableName", ""))
+            if m:
+                shutil.copy(os.path.join(src, a["exportedFileName"]), os.path.join(dst, m.group(1) + ".png"))
+                count += 1
+print("saved", count)
+PY
+  rm -rf "$att"
   local first
   first=$(ls "$dir"/*.png 2>/dev/null | head -1)
   [ -n "$first" ] && say "pixel size: $(sips -g pixelWidth -g pixelHeight "$first" 2>/dev/null | awk '/pixel/{printf "%s ", $2}')"
+  say "$(ls "$dir"/*.png 2>/dev/null | wc -l | tr -d ' ') pictures in $dir"
 }
 
 # (never shut down all simulators: the machine may be shared)
