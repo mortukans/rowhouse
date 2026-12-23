@@ -177,9 +177,11 @@ struct StreetScreen: View {
         HStack(alignment: .center) {
             // Coin pill: its plus opens the shop.
             Pill(icon: "coin", text: RowhouseStreet.grouped(model.coins), onPlus: { onShop() })
+                .accessibilityIdentifier("coins")
             Spacer()
             RHRoundButton(icon: "ic_gear", fallback: "gearshape.fill", size: 46, square: true, action: onSettings)
                 .accessibilityLabel("Settings") // set.title
+                .accessibilityIdentifier("settings")
         }
         .padding(.horizontal, 12)
         .padding(.top, 2)

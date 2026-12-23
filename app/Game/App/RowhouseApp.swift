@@ -13,6 +13,8 @@ struct RowhouseApp: App {
         #if DEBUG
         // -preview -screen <name> only: seeds the throw-away save for a CI screenshot (PreviewRouter).
         PreviewRouter.prepare(services: services)
+        // R01 review tooling: -startLevel, -autoplay, -perflog, -adlog (ReviewTools.swift).
+        ReviewTools.prepare(services: services)
         #endif
         return services
     }

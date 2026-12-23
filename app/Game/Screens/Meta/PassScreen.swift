@@ -140,6 +140,7 @@ struct PassScreen: View {
             // Square ✕ as in the design (28_pass_year).
             RHRoundButton(icon: "ic_close", fallback: "xmark", size: 46, square: true, action: onClose)
                 .accessibilityLabel("Close")
+                .accessibilityIdentifier("close")
                 .padding(.top, 4)
                 .padding(.trailing, 14)
         }

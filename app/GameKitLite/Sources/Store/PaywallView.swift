@@ -103,6 +103,7 @@ struct PaywallView: View {
                 .background(Circle().fill(theme.color(.card)))
         }
         .accessibilityLabel("Close")
+        .accessibilityIdentifier("close")
         .padding(12)
     }
 

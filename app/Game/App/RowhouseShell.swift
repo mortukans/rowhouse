@@ -190,7 +190,16 @@ struct RowhouseShell: View {
             tabScreen
                 .onAppear {
                     claimPassCoins()
+                    #if DEBUG
+                    ReviewTools.menuScreen = tab.rawValue
+                    #endif
                 }
+                #if DEBUG
+                // R01 review tooling: the [PERF] line names the tab on screen.
+                .onChange(of: tab) { _, shown in
+                    ReviewTools.menuScreen = shown.rawValue
+                }
+                #endif
         case .restart(let session):
             // The old board saves its open game in onDisappear. A .task starts only after this update (and so
             // after that onDisappear) has finished, so clearing here wins; the board counted the attempt at its first move.

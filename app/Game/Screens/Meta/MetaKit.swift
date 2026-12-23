@@ -71,6 +71,7 @@ struct MetaHeader: View {
                 MetaSign(title)
                 Spacer(minLength: 8)
                 Pill(icon: "coin", text: MetaFormat.number(coins), onPlus: onCoins)
+                    .accessibilityIdentifier("coins")
             }
             .padding(.horizontal, 14)
             .padding(.top, 0)

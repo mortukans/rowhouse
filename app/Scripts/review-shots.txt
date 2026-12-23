@@ -1,0 +1,128 @@
+# R01 review screenshots (read by Scripts/review-capture.sh).
+# One picture per line: "<file name without .png> <launch arguments>". The script adds "-preview" in front
+# (PreviewRouter.swift, DEBUG builds only, throw-away save, mock ads).
+# Lines before "[key]" are the 390 x 844 set. Lines after "[key]" are the key set for 375 x 667 and 440 x 956.
+# Lines starting with # are skipped.
+#
+# Known limits of PreviewRouter (write them in STATUS.csv / HANDOFF.md):
+# - "-screen helper" only opens the crane helper sheet (no argument for undo / hint / truck).
+# - "-screen adplaceholder" only shows the rewarded placeholder.
+# - There is no offline or error state the router can open (the game has no network screens of its own).
+# - "-screen play" on a rule level (51, 101, 151, 201) shows that level's rule card on top, as a new player sees it.
+
+# ---------- 06_SCREENS: same names as the package ----------
+01_splash -screen splash
+02_onboarding_1 -screen onboarding1
+03_onboarding_2 -screen onboarding2
+04_onboarding_3 -screen onboarding3
+05_street -screen street -level 24 -coins 640
+06_level_card -screen levelcard -level 23
+07_play_cobble -screen play -level 23 -moves 8
+08_play_canal -screen play -level 75 -moves 4
+09_play_snow -screen play -level 126 -moves 6
+10_play_market -screen play -level 164 -moves 6
+11_play_harbour -screen play -level 214 -moves 6
+12_play_old_town -screen play -level 272 -moves 6
+13_drag_preview -screen drag -level 23 -moves 6
+14_street_party -screen party -level 23 -moves 5
+15_night -screen night -seed 77 -moves 24
+16_classic -screen classic -seed 77 -moves 21
+17_twist_card -screen twist -level 101
+18_helper_sheet -screen helper -level 23 -moves 3
+19_pause -screen pause -level 23 -moves 4
+20_revive_offer -screen revive -level 23 -moves 6
+21_lost -screen lost -level 23 -moves 6
+22_win -screen win -level 24 -stars 3
+23_classic_over -screen classicover -seed 77 -moves 40
+24_daily -screen daily
+25_residents -screen residents
+26_resident_card -screen residentcard
+27_shop -screen shop
+28_pass_year -screen pass
+29_pass_month -screen passmonth
+30_settings -screen settings
+31_daily_gift -screen gift
+32_ad_placeholder -screen adplaceholder
+
+# ---------- First level of each world ----------
+level-001 -screen play -level 1 -moves 2
+level-051 -screen play -level 51 -moves 2
+level-101 -screen play -level 101 -moves 2
+level-151 -screen play -level 151 -moves 2
+level-201 -screen play -level 201 -moves 2
+level-251 -screen play -level 251 -moves 2
+
+# ---------- Levels where something new starts, with the rule card ----------
+# 2 cats, 6 lanterns, 16 color goal, 31 mailboxes, 51 trees, 101 snow, 151 Street Party goal, 201 early evening
+level-002-rule -screen twist -level 2
+level-006-rule -screen twist -level 6
+level-016-rule -screen twist -level 16
+level-031-rule -screen twist -level 31
+level-051-rule -screen twist -level 51
+level-101-rule -screen twist -level 101
+level-151-rule -screen twist -level 151
+level-201-rule -screen twist -level 201
+# The same rule levels a few moves in (rule card shows again on top if the router has not marked it seen)
+level-002 -screen play -level 2 -moves 4
+level-006 -screen play -level 6 -moves 4
+level-016 -screen play -level 16 -moves 4
+level-031 -screen play -level 31 -moves 4
+
+# ---------- Hard and late levels ----------
+level-010 -screen play -level 10 -moves 4
+level-060 -screen play -level 60 -moves 4
+level-140 -screen play -level 140 -moves 4
+level-240 -screen play -level 240 -moves 4
+level-290 -screen play -level 290 -moves 4
+level-300 -screen play -level 300 -moves 4
+
+# ---------- Popups (beyond the 06_SCREENS ones) ----------
+popup-level-card-hard-010 -screen levelcard -level 10
+popup-level-card-hard-020 -screen levelcard -level 20
+popup-level-card-next-024 -screen levelcard -level 24
+popup-level-card-later-030 -screen levelcard -level 30
+popup-pause-level-300 -screen pause -level 300 -moves 4
+popup-helper-crane-level-140 -screen helper -level 140 -moves 3
+popup-revive-level-240 -screen revive -level 240 -moves 6
+popup-lost-level-240 -screen lost -level 240 -moves 6
+popup-lost-level-001 -screen lost -level 1 -moves 6
+popup-win-1-star -screen win -level 24 -stars 1
+popup-win-2-stars -screen win -level 24 -stars 2
+popup-win-level-001 -screen win -level 1 -stars 3
+popup-win-level-300 -screen win -level 300 -stars 3
+popup-classic-over-short -screen classicover -seed 77 -moves 10
+popup-classic-over-seed-5 -screen classicover -seed 5 -moves 60
+popup-daily-gift-no-coins -screen gift -coins 0
+popup-resident-card-new-player -screen residentcard -level 1
+
+# ---------- Empty and edge states ----------
+state-street-new-player -screen street -level 1 -coins 0
+state-street-level-051 -screen street -level 51
+state-street-level-151 -screen street -level 151
+state-street-level-300 -screen street -level 300
+state-street-all-done -screen street -level 301
+state-residents-new-player -screen residents -level 1
+state-residents-all -screen residents -level 301
+state-shop-no-coins -screen shop -coins 0
+state-shop-rich -screen shop -coins 99999
+state-pass-year-no-coins -screen pass -coins 0
+state-settings-no-coins -screen settings -coins 0
+state-drag-level-140 -screen drag -level 140 -moves 4
+state-party-level-151 -screen party -level 151 -moves 5
+state-night-seed-5 -screen night -seed 5 -moves 30
+state-classic-fresh -screen classic -seed 5 -moves 0
+state-classic-late -screen classic -seed 77 -moves 60
+
+[key]
+# ---------- Key screens for 375 x 667 and 440 x 956 ----------
+# The street is the map (no separate map screen), so home and map are the same screen.
+home -screen street -level 24 -coins 640
+map -screen street -level 24 -coins 640
+level-001 -screen play -level 1 -moves 2
+level-140 -screen play -level 140 -moves 4
+level-300 -screen play -level 300 -moves 4
+win -screen win -level 24 -stars 3
+fail -screen lost -level 23 -moves 6
+shop -screen shop
+subscription -screen pass
+settings -screen settings

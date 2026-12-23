@@ -153,6 +153,10 @@ final class RowhouseBoardScene: SKScene {
     override func didMove(to view: SKView) {
         // A second finger is ignored.
         view.isMultipleTouchEnabled = false
+        #if DEBUG
+        // R01 review tooling (ReviewTools.swift): the newest board on screen, for -autoplay and -perflog.
+        ReviewRobot.noteBoard(self)
+        #endif
         guard !isBuilt else { return }
         isBuilt = true
         // ignoresSiblingOrder is on: layers 1000 apart, houses inside by index (lower streets in front).

@@ -1,0 +1,164 @@
+name: R01 review capture
+
+# One run makes every capture for Rowhouse_R01_REVIEW.zip (docs/review/R01-CONTRACT.md,
+# docs/review/PROMPT-REVIEW-HANDOFF.md): clean build log, unit tests, screenshots at 390/375/440,
+# UI-test screen recordings, ads/performance/console logs and crash reports. Manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner label (macos-15, or macos-26)'
+        default: macos-15
+      record_videos:
+        description: 'Record the UI-test videos (01-first-start ... 08-stress)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REVIEW_SCHEME: RowhouseReview      # scheme with the RowhouseUITests target (UI test agent)
+  DD: ${{ github.workspace }}/dd     # derived data, shared by every build below
+
+jobs:
+  capture:
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner + Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -z "$X" ] && X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+          mkdir -p out/logs out/screens out/video
+
+      - name: Generate Xcode project
+        working-directory: app
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP" && export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          xcodegen generate
+          xcodebuild -list -project Rowhouse.xcodeproj
+
+      - name: Pick a build simulator
+        id: sim
+        run: |
+          NAME=$(xcrun simctl list devices available | grep -oE "iPhone 1[5-9] Pro" | sort -u | sort -V | tail -1)
+          [ -z "$NAME" ] && NAME=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+( Pro)?" | sort -u | sort -V | tail -1)
+          echo "Build/unit-test simulator: $NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Clean build (Debug, simulator) -> logs/build.txt
+        working-directory: app
+        run: |
+          START=$(date +%s)
+          RC=0
+          xcodebuild clean build \
+            -project Rowhouse.xcodeproj -scheme Rowhouse -configuration Debug \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO \
+            > ../out/logs/build.txt 2>&1 || RC=$?
+          echo "exit=$RC seconds=$(( $(date +%s) - START ))" >> ../out/logs/build.txt
+          echo "warnings: $(grep -c 'warning:' ../out/logs/build.txt)  errors: $(grep -c 'error:' ../out/logs/build.txt)"
+          grep -E "error:|\*\* BUILD" ../out/logs/build.txt | sort -u | head -100 || true
+          exit $RC
+
+      # Ad-hoc signed ("Sign to Run Locally"): the UI-test runner app must be signed to launch on the simulator.
+      - name: Build for testing (unit + review UI tests)
+        if: ${{ always() }}
+        working-directory: app
+        run: |
+          for SCHEME in Rowhouse "$REVIEW_SCHEME"; do
+            echo "== $SCHEME"
+            xcodebuild build-for-testing \
+              -project Rowhouse.xcodeproj -scheme "$SCHEME" -configuration Debug \
+              -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+              -derivedDataPath "$DD" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+              > "../out/logs/build-for-testing-$SCHEME.txt" 2>&1 || echo "build-for-testing $SCHEME FAILED"
+            grep -E "error:|\*\* TEST BUILD" "../out/logs/build-for-testing-$SCHEME.txt" | sort -u | head -50 || true
+          done
+          ls -la "$DD/Build/Products" || true
+
+      - name: Unit tests -> logs/tests.txt
+        if: ${{ always() }}
+        run: |
+          RUN=$(ls "$DD"/Build/Products/Rowhouse_*.xctestrun 2>/dev/null | head -1)
+          if [ -z "$RUN" ]; then echo "No unit-test xctestrun was built (see logs/build-for-testing-Rowhouse.txt)" | tee out/logs/tests.txt; exit 0; fi
+          xcodebuild test-without-building -xctestrun "$RUN" -only-testing:RowhouseTests \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -parallel-testing-enabled NO \
+            -resultBundlePath out/logs/xcresult/unit-tests.xcresult \
+            > out/logs/tests.txt 2>&1 || true
+          echo "" >> out/logs/tests.txt
+          echo "===== SUMMARY =====" >> out/logs/tests.txt
+          echo "passed: $(grep -cE "Test Case .* passed" out/logs/tests.txt)  failed: $(grep -cE "Test Case .* failed" out/logs/tests.txt)" >> out/logs/tests.txt
+          grep -E "Executed [0-9]+ tests|\*\* TEST" out/logs/tests.txt | tail -5 >> out/logs/tests.txt || true
+          tail -8 out/logs/tests.txt
+          xcrun simctl shutdown all || true
+
+      - name: ffmpeg (to shrink the videos)
+        if: ${{ always() && inputs.record_videos }}
+        timeout-minutes: 15
+        continue-on-error: true
+        run: |
+          which ffmpeg || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg || true
+          which ffmpeg || echo "ffmpeg not available: videos stay as recorded"
+
+      - name: Screenshots, videos, logs (Scripts/review-capture.sh)
+        if: ${{ always() }}
+        timeout-minutes: 140
+        run: |
+          APP=$(find "$DD/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "Rowhouse.app" | head -1)
+          XCTESTRUN=$(ls "$DD"/Build/Products/"$REVIEW_SCHEME"_*.xctestrun 2>/dev/null | head -1)
+          echo "APP=$APP"; echo "XCTESTRUN=$XCTESTRUN"
+          chmod +x app/Scripts/review-capture.sh
+          APP="$APP" XCTESTRUN="$XCTESTRUN" OUT=out RECORD_VIDEOS="${{ inputs.record_videos }}" \
+            app/Scripts/review-capture.sh || echo "review-capture.sh exit $?"
+
+      - name: Environment -> logs/env.txt
+        if: ${{ always() }}
+        run: |
+          set +e
+          {
+            echo "date: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "git commit: $(git rev-parse HEAD)"
+            echo "git ref: ${{ github.ref }}"
+            echo "runner: ${{ inputs.runner || 'macos-15' }} ($(uname -m))"
+            echo ""
+            echo "== xcodebuild -version"; xcodebuild -version
+            echo ""
+            echo "== macOS"; sw_vers
+            echo ""
+            APP=$(find "$DD/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name "Rowhouse.app" | head -1)
+            if [ -n "$APP" ]; then
+              echo "== app (Debug, simulator)"
+              echo "version: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")"
+              echo "build: $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")"
+              echo "minimum iOS: $(/usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' "$APP/Info.plist")"
+              echo ""
+            fi
+            echo "== simulators used for captures"; cat out/logs/simulators-used.txt 2>/dev/null || echo "(none)"
+            echo ""
+            echo "== simctl runtimes"; xcrun simctl list runtimes
+            echo ""
+            echo "== simctl devices"; xcrun simctl list devices
+            echo ""
+            echo "== ffmpeg"; which ffmpeg && ffmpeg -version | head -1 || echo "not installed"
+          } > out/logs/env.txt 2>&1
+          echo "== output"; du -sh out out/* out/screens/* 2>/dev/null || true
+          ls out/screens/390 | wc -l; ls -la out/video || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: review-output
+          path: out/**
+          retention-days: 7
+          if-no-files-found: warn

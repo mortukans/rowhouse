@@ -275,6 +275,7 @@ struct BoardHelperBar: View {
         }
         .accessibilityLabel(name)
         .accessibilityValue(spokenCount)
+        .accessibilityIdentifier("helper." + (id == "van" ? "truck" : id))
     }
 
     private func badge(_ number: Int) -> some View {

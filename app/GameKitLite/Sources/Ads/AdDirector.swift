@@ -79,12 +79,25 @@ final class AdDirector: ObservableObject {
         history.clampFutureTimes(now: context.now)
         let decision = AdPacer.interstitial(
             trigger: trigger, context: context, history: history, rules: config.values.ads)
+        #if DEBUG
+        let reviewDecidedAt: String = ReviewTools.seconds()
+        let reviewMode: String = reviewModeName(level: level, trigger: trigger)
+        #endif
         switch decision {
         case .skip(let reason):
+            #if DEBUG
+            reviewLog("interstitial", level: level, mode: reviewMode, result: "skipped",
+                      reason: reviewWhy(reason, context: context) + " trigger=\(trigger.rawValue)", at: reviewDecidedAt)
+            #endif
             analytics.log(.adSkipped(kind: FullScreenAdKind.interstitial.rawValue, reason: reason.rawValue))
             return false
         case .show:
             let shown = await ads.showInterstitial()
+            #if DEBUG
+            reviewLog("interstitial", level: level, mode: reviewMode, result: shown ? "shown" : "skipped",
+                      reason: (shown ? "allowed (rules passed: \(reviewSpacing(context)))" : "noAdLoaded (rules allowed, no interstitial was ready)")
+                        + " trigger=\(trigger.rawValue)", at: reviewDecidedAt)
+            #endif
             if shown {
                 history.recordInterstitial(at: Date().timeIntervalSince1970)
                 analytics.log(.adShown(kind: FullScreenAdKind.interstitial.rawValue, placement: trigger.rawValue))
@@ -99,9 +112,33 @@ final class AdDirector: ObservableObject {
 
     /// Give the reward only for `.earned`. Start it only from a button that names the reward.
     func watchRewarded(_ placement: RewardedPlacement) async -> RewardedOutcome {
-        guard AdPacer.rewarded(rules: config.values.ads).shouldShow else { return .notAvailable }
+        #if DEBUG
+        let reviewDecidedAt: String = ReviewTools.seconds()
+        let reviewMode: String = reviewModeName(level: nil, trigger: nil)
+        #endif
+        guard AdPacer.rewarded(rules: config.values.ads).shouldShow else {
+            #if DEBUG
+            reviewLog("rewarded", level: nil, mode: reviewMode, result: "skipped",
+                      reason: "disabledRemotely (rewarded switched off in remote config) placement=\(placement.rawValue)",
+                      at: reviewDecidedAt)
+            #endif
+            return .notAvailable
+        }
         await waitForRewardedAd(seconds: 3)
         let outcome = await ads.showRewarded()
+        #if DEBUG
+        switch outcome {
+        case .earned:
+            reviewLog("rewarded", level: nil, mode: reviewMode, result: "shown",
+                      reason: "playerChose (watched to the end, reward earned) placement=\(placement.rawValue)", at: reviewDecidedAt)
+        case .closedEarly:
+            reviewLog("rewarded", level: nil, mode: reviewMode, result: "shown",
+                      reason: "playerChose (closed early, no reward) placement=\(placement.rawValue)", at: reviewDecidedAt)
+        case .notAvailable:
+            reviewLog("rewarded", level: nil, mode: reviewMode, result: "skipped",
+                      reason: "noAdLoaded (no rewarded ad ready after waiting 3 s) placement=\(placement.rawValue)", at: reviewDecidedAt)
+        }
+        #endif
         switch outcome {
         case .earned, .closedEarly:
             history.recordRewarded(at: Date().timeIntervalSince1970)
@@ -136,9 +173,21 @@ final class AdDirector: ObservableObject {
 
     /// Call when the scene becomes active. Does nothing on a cold launch, because `backgroundedAt` is then empty.
     func appDidBecomeActive() async {
-        guard let leftAt = backgroundedAt else { return }
+        guard let leftAt = backgroundedAt else {
+            #if DEBUG
+            reviewLog("appOpen", level: nil, mode: reviewModeName(level: nil, trigger: nil), result: "skipped",
+                      reason: "appLaunch (became active without a background before: cold launch never shows an ad)")
+            #endif
+            return
+        }
         backgroundedAt = nil
-        guard !isInGame, !ads.isShowingFullScreenAd else { return }
+        guard !isInGame, !ads.isShowingFullScreenAd else {
+            #if DEBUG
+            reviewLog("appOpen", level: nil, mode: reviewModeName(level: nil, trigger: nil), result: "skipped",
+                      reason: isInGame ? "inGame (never over a board)" : "fullScreenAdShowing (another ad is on screen)")
+            #endif
+            return
+        }
         let now = Date()
         let context = makeContext(currentLevel: nil)
         history.clampFutureTimes(now: context.now)
@@ -149,8 +198,31 @@ final class AdDirector: ObservableObject {
             history: history,
             rules: config.values.ads
         )
-        guard decision.shouldShow, !isInGame else { return }
+        #if DEBUG
+        let reviewDecidedAt: String = ReviewTools.seconds()
+        let reviewMode: String = reviewModeName(level: nil, trigger: nil)
+        #endif
+        guard decision.shouldShow, !isInGame else {
+            #if DEBUG
+            if case .skip(let reason) = decision {
+                reviewLog("appOpen", level: nil, mode: reviewMode, result: "skipped",
+                          reason: reviewWhy(reason, context: context,
+                                            away: now.timeIntervalSince(leftAt),
+                                            day: DayClock.dayNumber(of: now, installedAt: save.data.installedAt)),
+                          at: reviewDecidedAt)
+            } else {
+                reviewLog("appOpen", level: nil, mode: reviewMode, result: "skipped",
+                          reason: "inGame (a board opened while deciding)", at: reviewDecidedAt)
+            }
+            #endif
+            return
+        }
         let shown = await ads.showAppOpen()
+        #if DEBUG
+        reviewLog("appOpen", level: nil, mode: reviewMode, result: shown ? "shown" : "skipped",
+                  reason: shown ? "allowed (away \(Int(now.timeIntervalSince(leftAt))) s, \(reviewSpacing(context)))"
+                    : "noAdLoaded (rules allowed, no app-open ad was ready)", at: reviewDecidedAt)
+        #endif
         if shown {
             history.recordAppOpen(at: Date().timeIntervalSince1970)
             analytics.log(.adShown(kind: FullScreenAdKind.appOpen.rawValue, placement: "return"))
@@ -162,6 +234,9 @@ final class AdDirector: ObservableObject {
     // MARK: Banner
 
     func showsBanner(currentLevel: Int?) -> Bool {
+        #if DEBUG
+        reviewLogBanner(currentLevel: currentLevel)
+        #endif
         return AdPacer.banner(context: makeContext(currentLevel: currentLevel), rules: config.values.ads).shouldShow
     }
 
@@ -170,4 +245,87 @@ final class AdDirector: ObservableObject {
         guard AdPacer.reservesBannerSpace(isPass: store.isPass, hasRemoveAds: store.hasRemoveAds) else { return 0 }
         return ads.bannerHeight(forWidth: width)
     }
+    #if DEBUG
+    // MARK: R01 review tooling (-adlog, docs/review/R01-CONTRACT.md). Logging only: no decision reads anything here.
+
+    /// The banner is asked on every redraw of the play screen, so only a changed answer is logged.
+    private static var reviewLastBanner: String = ""
+
+    private func reviewLogBanner(currentLevel: Int?) {
+        guard ReviewTools.logsAds else { return }
+        let context = makeContext(currentLevel: currentLevel)
+        let decision = AdPacer.banner(context: context, rules: config.values.ads)
+        let mode: String = reviewModeName(level: currentLevel, trigger: nil)
+        let key: String = "\(currentLevel ?? -1) \(mode) \(decision)"
+        guard key != Self.reviewLastBanner else { return }
+        Self.reviewLastBanner = key
+        switch decision {
+        case .show:
+            reviewLog("banner", level: currentLevel, mode: mode, result: "shown",
+                      reason: "allowed (progress \(context.progressLevel) >= bannerFromLevel \(config.values.ads.bannerFromLevel); the slot asks the SDK for a banner)")
+        case .skip(let reason):
+            reviewLog("banner", level: currentLevel, mode: mode, result: "skipped", reason: reviewWhy(reason, context: context))
+        }
+    }
+
+    /// journey when a level is known, classic for an endless game over, else the mode of the board on screen
+    /// (daily or classic), or menu when no board is open.
+    private func reviewModeName(level: Int?, trigger: AdTrigger?) -> String {
+        if trigger == .endlessGameOver { return "classic" }
+        if level != nil { return "journey" }
+        return isInGame ? ReviewTools.playMode : "menu"
+    }
+
+    private func reviewLog(_ kind: String, level: Int?, mode: String, result: String, reason: String, at time: String? = nil) {
+        guard ReviewTools.logsAds else { return }
+        let shownLevel: Int = level ?? (isInGame ? ReviewTools.playLevel : nil) ?? progressLevel(currentLevel: nil)
+        ReviewTools.log("[ADS] t=\(time ?? ReviewTools.seconds()) level=\(shownLevel) mode=\(mode) kind=\(kind) result=\(result) reason=\(reason)")
+    }
+
+    /// Where the spacing rules stand now (for a "shown" line).
+    private func reviewSpacing(_ context: AdContext) -> String {
+        let since: String = history.lastFullScreenAt.map { "\(Int(context.now - $0)) s" } ?? "never"
+        let gap: Int = Int(AdPacer.requiredGap(progressLevel: context.progressLevel, rules: config.values.ads))
+        return "progress \(context.progressLevel), last full-screen ad \(since) ago, gap \(gap) s"
+    }
+
+    /// The real AdPacer branch, in words, with the numbers it compared.
+    private func reviewWhy(_ reason: AdSkipReason, context: AdContext, away: TimeInterval? = nil, day: Int? = nil) -> String {
+        let rules: AdRules = config.values.ads
+        let past: AdHistory = history
+        switch reason {
+        case .midLevel:
+            return "midLevel (never in the middle of a level)"
+        case .appLaunch:
+            return "appLaunch (never on a cold launch)"
+        case .levelContinues:
+            return "levelContinues (revived, the level goes on)"
+        case .pass:
+            return "pass (pass owner: no ads)"
+        case .removeAds:
+            return "removeAds (Remove Ads owner)"
+        case .disabledRemotely:
+            return "disabledRemotely (switched off in remote config)"
+        case .goodwillLevels:
+            return "goodwillLevels (first levels free: progress \(context.progressLevel) < firstAdLevel \(rules.firstAdLevel))"
+        case .twoInARow:
+            return "twoInARow (no play since the last full-screen ad)"
+        case .afterRewarded:
+            let since: String = past.lastRewardedAt.map { "\(Int(context.now - $0))" } ?? "?"
+            return "afterRewarded (cooldown: \(since) s since a rewarded ad < \(Int(rules.afterRewardedGapSeconds)) s)"
+        case .tooSoon:
+            let since: String = past.lastFullScreenAt.map { "\(Int(context.now - $0))" } ?? "?"
+            let gap: Int = Int(AdPacer.requiredGap(progressLevel: context.progressLevel, rules: rules))
+            return "tooSoon (cooldown: \(since) s since the last full-screen ad < \(gap) s)"
+        case .belowBannerLevel:
+            return "belowBannerLevel (progress \(context.progressLevel) < bannerFromLevel \(rules.bannerFromLevel))"
+        case .tooEarlyInLife:
+            return "tooEarlyInLife (install day \(day ?? 0) < appOpenFromDay \(rules.appOpenFromDay))"
+        case .notAwayLongEnough:
+            return "notAwayLongEnough (away \(Int(away ?? 0)) s < \(Int(rules.appOpenAwaySeconds)) s)"
+        case .continueLimit:
+            return "continueLimit (keep-going offers used up this run)"
+        }
+    }
+    #endif
 }

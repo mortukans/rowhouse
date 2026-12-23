@@ -507,6 +507,7 @@ struct RHCloseButton: View {
     var body: some View {
         RHRoundButton(icon: "ic_close", fallback: "xmark", size: 46, action: action)
             .accessibilityLabel("Close")
+            .accessibilityIdentifier("close")
     }
 }
 

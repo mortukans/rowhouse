@@ -141,6 +141,21 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: lv.rowhouse.app.tests
 
+  # Drives the real app for the R01 review recordings (docs/review/R01-CONTRACT.md). Only the RowhouseReview
+  # scheme runs it, so the unit-test CI (scheme Rowhouse) stays as it was.
+  RowhouseUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Rowhouse
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: lv.rowhouse.app.uitests
+        TEST_TARGET_NAME: Rowhouse
+
 schemes:
   Rowhouse:
     build:
@@ -156,3 +171,17 @@ schemes:
         - RowhouseTests
     archive:
       config: Release
+
+  # Review recordings only: xcodebuild test -scheme RowhouseReview -only-testing:RowhouseUITests/ReviewTests/<test>
+  RowhouseReview:
+    build:
+      targets:
+        Rowhouse: all
+        RowhouseUITests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: Products.storekit
+    test:
+      config: Debug
+      targets:
+        - RowhouseUITests

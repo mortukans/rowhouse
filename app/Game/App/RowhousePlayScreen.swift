@@ -103,6 +103,7 @@ struct RowhousePlayScreen<Board: View>: View {
                     .padding(.leading, 12)
                     .padding(.top, 13)
                     .accessibilityLabel("Pause")
+                    .accessibilityIdentifier("pause")
 
                 overlayLayer
                     .disabled(isBusy)
@@ -360,6 +361,7 @@ struct RowhousePlayScreen<Board: View>: View {
         }
         scheduleTwistIfDue()
         #if DEBUG
+        ReviewTools.notePlay(mode: session.mode, level: session.level)
         startPreview()
         #endif
     }
