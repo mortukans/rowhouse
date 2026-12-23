@@ -1,1 +1,1 @@
-screens+videos test01FirstStart test02AdsLevels4to8 test03NewRules test04HardLevel
+videos+perf test05FailAndRevive test06Modes test07AllMenus test08Stress
