@@ -107,7 +107,7 @@ struct ResidentsScreen: View {
                 openResident = resident
             }
         } else {
-            showToast("Moves in at level \(resident.moveInLevel)") // res.locked
+            showToast(RHText.string("res.locked", n: resident.moveInLevel))
         }
     }
 

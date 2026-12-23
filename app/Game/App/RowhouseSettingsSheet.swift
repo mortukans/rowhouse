@@ -54,46 +54,46 @@ struct RowhouseSettingsSheet: View {
     private let columns: [GridItem] = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
-        Sheet(title: "Settings", signColor: .blue, onClose: onClose) { // set.title
+        Sheet(title: RHText.string("set.title"), signColor: .blue, onClose: onClose) {
             VStack(spacing: 0) {
-                settingRow { RHToggle("Sound", isOn: $sound) } // set.sound
+                settingRow { RHToggle(RHText.string("set.sound"), isOn: $sound) }
                 RHDivider()
-                settingRow { RHToggle("Music", isOn: $music) } // set.music
+                settingRow { RHToggle(RHText.string("set.music"), isOn: $music) }
                 RHDivider()
-                settingRow { RHToggle("Vibration", isOn: $vibration) } // set.haptics
+                settingRow { RHToggle(RHText.string("set.haptics"), isOn: $vibration) }
                 RHDivider()
-                settingRow { RHToggle("Lift houses high above my finger", isOn: $liftHigh) } // set.lift
+                settingRow { RHToggle(RHText.string("set.lift"), isOn: $liftHigh) }
                 RHDivider()
-                settingRow { RHToggle("Daily reminder", isOn: $reminder) } // R01 B-057
+                settingRow { RHToggle(RHText.string("set.reminder"), isOn: $reminder) } // R01 B-057
                 RHDivider()
 
                 LazyVGrid(columns: columns, spacing: 12) {
-                    button("How to play", action: onHowToPlay) // set.how
+                    button(RHText.string("set.how"), action: onHowToPlay)
                     if let onHelp = onHelp {
-                        button("Help and contact", action: onHelp) // set.help
+                        button(RHText.string("set.help"), action: onHelp)
                     }
                     if let onPrivacy = onPrivacy {
-                        button("Privacy", action: onPrivacy) // set.privacy
+                        button(RHText.string("set.privacy"), action: onPrivacy)
                     }
                     if let onAdChoices = onAdChoices {
-                        button("Ad choices", action: onAdChoices) // set.adchoice
+                        button(RHText.string("set.adchoice"), action: onAdChoices)
                     }
                     if let onTerms = onTerms {
-                        button("Terms", action: onTerms) // set.terms
+                        button(RHText.string("set.terms"), action: onTerms)
                     }
                     if !restoreIsAlone {
-                        button("Restore", action: onRestore) // pass.restore (the prototype uses it here)
+                        button(RHText.string("pass.restore"), action: onRestore) // half width: the short word
                     }
                 }
                 .padding(.top, 18)
 
                 if restoreIsAlone {
-                    // An odd count would leave Restore half-width on its own row: full width instead.
-                    button("Restore", action: onRestore) // pass.restore
+                    // An odd count would leave Restore half-width on its own row: full width, full words (R01 B-049).
+                    button(RHText.string("set.restore"), action: onRestore)
                         .padding(.top, 12)
                 }
 
-                Text("Version \(version)") // set.ver
+                Text(RHText.string("set.version", ["n": version]))
                     .font(RH.font(14, .semibold))
                     .foregroundColor(RH.inkSoft)
                     .padding(.top, 16)

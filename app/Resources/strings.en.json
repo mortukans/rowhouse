@@ -43,7 +43,19 @@
   "shop": { "title": "Shop", "pass": "No-Ads Pass", "passSub": "No forced ads, daily hints and coins", "see": "See the pass", "forever": "Remove Ads forever", "foreverSub": "One payment. Ads you choose to watch stay.", "coins": "Coins", "free": "Free coins", "freeSub": "Watch an ad", "lights": "Window lights", "lightsSub": "Change the glow of every window", "owned": "Owned", "use": "Use", "inUse": "In use", "try": "Try once", "tryAd": "Watch an ad", "passOnly": "Pass", "pack1": "Purse", "pack2": "Jar", "pack3": "Chest", "popular": "Popular", "thanks": "Thank you", "poor": "Not enough coins" },
   "skin": { "candle": "Candle", "moon": "Moonlight", "rose": "Rose", "mint": "Mint", "aurora": "Northern Lights", "glass": "Stained Glass" },
   "pass": { "title": "No-Ads Pass", "sub": "Quiet evenings in town", "b1": "No banners and no ads between levels", "b2": "3 free hints every day", "b3": "100 coins as a gift every day", "b4": "Exclusive pass skins", "year": "Yearly", "yearP": "€19.99 a year", "yearS": "7 days free. €1.67 a month over a year", "month": "Monthly", "monthP": "€3.99 a month", "monthS": "No free trial", "save": "Save 58%", "cta": "Start 7 days free", "ctaM": "Subscribe", "termsY": "Free for 7 days, then €19.99 a year. Renews by itself until you cancel. Cancel any time in your App Store settings, at least a day before the trial ends to pay nothing.", "termsM": "€3.99 a month. Renews by itself until you cancel. Cancel any time in your App Store settings.", "keep": "You can still watch an ad when you want a reward.", "restore": "Restore", "terms": "Terms", "privacy": "Privacy", "once": "Only remove ads, €7.99 once", "active": "Your pass is active" },
-  "set": { "title": "Settings", "sound": "Sound", "music": "Music", "haptics": "Vibration", "lift": "Lift houses high above my finger", "language": "Language", "langV": "English", "restore": "Restore purchases", "privacy": "Privacy", "adchoice": "Ad choices", "terms": "Terms", "help": "Help and contact", "how": "How to play", "ver": "Version 1.0" },
+  "set": { "title": "Settings", "sound": "Sound", "music": "Music", "haptics": "Vibration", "lift": "Lift houses high above my finger", "language": "Language", "langV": "English", "restore": "Restore purchases", "privacy": "Privacy", "adchoice": "Ad choices", "terms": "Terms", "help": "Help and contact", "how": "How to play", "ver": "Version 1.0", "version": "Version {n}", "reminder": "Daily reminder" },
   "gift": { "title": "Daily gift", "text": "The baker left something on your step.", "take": "Take {n} coins", "double": "Watch an ad for {n}", "tomorrow": "Come back tomorrow for the next one" },
-  "ad": { "tag": "Advert", "text": "Ad plays here", "sub": "Placeholder in this prototype", "close": "Close ad", "reward": "Reward after the ad", "banner": "Banner ad space" }
+  "ad": { "tag": "Advert", "text": "Ad plays here", "sub": "Placeholder in this prototype", "close": "Close ad", "reward": "Reward after the ad", "banner": "Banner ad space" },
+  "notify": { "title": "Today's Daily Block is ready", "body": "A fresh board is waiting on your street." },
+  "remind": { "text": "Want a reminder when tomorrow's board is ready?", "yes": "Yes, please", "no": "No thanks" },
+  "toast": {
+    "adClosed": "The ad was closed early, so there is no reward.", "noAd": "No ad is available right now.", "poor": "Not enough coins.", "moreCoins": "You got {n} more coins.",
+    "noHint": "No hint right now", "noVideo": "No video right now", "newDay": "A new day, a new board",
+    "thanksCoins": "Thank you! Your coins are here.", "thanksAds": "Thank you! No more forced ads.", "pending": "Your purchase is waiting for approval.", "failed": "The purchase did not go through. You can try again.",
+    "restoreNone": "No earlier purchase was found. Coins stay on the phone they were bought on.",
+    "restoreBoth": "Your pass and Remove Ads are back. Coins stay on the phone they were bought on.",
+    "restorePass": "Your pass is back. Coins stay on the phone they were bought on.",
+    "restoreAds": "Remove Ads is back. Coins stay on the phone they were bought on.",
+    "mailCopied": "Write to {mail}. The address is copied.", "notifyOff": "Allow notifications for Rowhouse in the iPhone Settings first."
+  }
 }

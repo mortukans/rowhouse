@@ -276,7 +276,7 @@ final class ReviewTests: XCTestCase {
                     tapLabel(["Back", "Close", "Done"], ids: ["close"], timeout: 3, quiet: true)
                 }
             }
-            for name in ["Ad choices", "Restore", "Privacy", "Terms", "Help and contact"] {
+            for name in ["Ad choices", "Restore", "Restore purchases", "Privacy", "Terms", "Help and contact"] { // full-width Restore says "Restore purchases" (R01 B-049)
                 if tapLabel([name], timeout: 3) {
                     sleep(3)
                     recoverApp()

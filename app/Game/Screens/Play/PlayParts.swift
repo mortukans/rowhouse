@@ -36,8 +36,8 @@ extension View {
 /// The one quiet line shown instead of a rewarded button when no video is loaded.
 struct PlayNoVideoLine: View {
     var body: some View {
-        // Not in strings.en.json: wording given by the product owner for "no ad loaded".
-        Text("No video right now")
+        // Wording given by the product owner for "no ad loaded" (strings.en.json "toast.noVideo").
+        Text(RHText.string("toast.noVideo"))
             .font(RH.sheetFont(16, .semibold))
             .multilineTextAlignment(.center)
             .foregroundStyle(RH.inkSoft)

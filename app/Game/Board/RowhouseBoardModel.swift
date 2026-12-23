@@ -487,7 +487,7 @@ final class RowhouseBoardModel: ObservableObject {
         scene.isPickingForCrane.toggle()
         isCraneOn = scene.isPickingForCrane
         refreshCraneSpots(scene.state)
-        if isCraneOn { showToast("Tap a house. The crane lifts away the 3 by 3 patch around it.") } // boost.craneOn
+        if isCraneOn { showToast(RHText.string("boost.craneOn")) }
     }
 
     var onCraneSpent: (() -> Void)?
@@ -571,8 +571,8 @@ final class RowhouseBoardModel: ObservableObject {
         case "night":
             showSign("Night falls", "Double points this round", isParty: false)
             vibrate(.swell)
-        case "nightSoon": showToast("Night falls next round")
-        case "morning": showToast("A new day in town")
+        case "nightSoon": showToast(RHText.string("play.nightSoon"))
+        case "morning": showToast(RHText.string("play.morning"))
         default: return
         }
     }

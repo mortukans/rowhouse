@@ -551,16 +551,16 @@ struct RowhousePlayScreen<Board: View>: View {
         case .earned:
             grantHelper(kind, source: "ad")
         case .closedEarly:
-            show("The ad was closed early, so there is no reward.")
+            show(RHText.string("toast.adClosed"))
         case .notAvailable:
-            show("No ad is available right now.")
+            show(RHText.string("toast.noAd"))
         }
     }
 
     private func buyHelper(_ kind: HelperKind) {
         guard !isBusy, overlay == .helper(kind.rawValue) else { return }
         guard economy.spendCoins(helperPrice(kind), item: kind.rawValue) else {
-            show("Not enough coins.")
+            show(RHText.string("toast.poor"))
             return
         }
         services.audio.play(.coin)
@@ -733,16 +733,16 @@ struct RowhousePlayScreen<Board: View>: View {
             overlay = .none
             session.revive()
         case .closedEarly:
-            show("The ad was closed early, so there is no reward.")
+            show(RHText.string("toast.adClosed"))
         case .notAvailable:
-            show("No ad is available right now.")
+            show(RHText.string("toast.noAd"))
         }
     }
 
     private func reviveWithCoins() {
         guard !isBusy, overlay == .reviveOffer else { return }
         guard economy.spendCoins(RowhouseRules.reviveCoins, item: "revive") else {
-            show("Not enough coins.")
+            show(RHText.string("toast.poor"))
             return
         }
         services.audio.play(.coin)
@@ -761,11 +761,11 @@ struct RowhousePlayScreen<Board: View>: View {
             didDouble = true
             economy.addCoins(amount, source: "double_coins")
             services.audio.play(.coin)
-            show("You got \(amount) more coins.")
+            show(RHText.string("toast.moreCoins", n: amount))
         case .closedEarly:
-            show("The ad was closed early, so there is no reward.")
+            show(RHText.string("toast.adClosed"))
         case .notAvailable:
-            show("No ad is available right now.")
+            show(RHText.string("toast.noAd"))
         }
     }
 

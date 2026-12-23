@@ -63,14 +63,14 @@ struct ReminderOfferSheet: View {
     }
 
     var body: some View {
-        Sheet(title: "Daily Block", signColor: .green, onClose: nil) {
+        Sheet(title: RHText.string("daily.title"), signColor: .green, onClose: nil) {
             VStack(spacing: 0) {
                 MayorView(.happy, size: 120)
-                PlayLead("Want a reminder when tomorrow's board is ready?")
+                PlayLead(RHText.string("remind.text"))
                     .padding(.top, 8)
-                GlossyButton("Yes, please", color: .primary, height: .tall, icon: nil, subtitle: nil, badge: nil, action: onYes)
+                GlossyButton(RHText.string("remind.yes"), color: .primary, height: .tall, icon: nil, subtitle: nil, badge: nil, action: onYes)
                     .padding(.top, 20)
-                GlossyButton("No thanks", color: .cream, height: .short, icon: nil, subtitle: nil, badge: nil, action: onNo)
+                GlossyButton(RHText.string("remind.no"), color: .cream, height: .short, icon: nil, subtitle: nil, badge: nil, action: onNo)
                     .padding(.top, 12)
             }
         }

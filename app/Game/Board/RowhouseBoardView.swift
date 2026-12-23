@@ -247,7 +247,7 @@ struct RowhouseBoardView: View {
                 model.undoParties()
                 economy.useBooster("undo", level: level)
             } else {
-                model.showToast("Nothing to undo yet") // boost.nothing
+                model.showToast(RHText.string("boost.nothing"))
             }
         case "hint":
             // One hint at a time: a double tap must not pay twice (R01 B-007).
@@ -260,7 +260,7 @@ struct RowhouseBoardView: View {
                 if isShown {
                     _ = economy.useHint(level: level, isPass: store.isPass)
                 } else {
-                    model.showToast("No hint right now")
+                    model.showToast(RHText.string("toast.noHint"))
                 }
             }
         case "crane":

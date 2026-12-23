@@ -102,8 +102,8 @@ struct RowhouseShell: View {
         }
         .task {
             // Before start(): start() plans the reminders with these texts.
-            services.notifications.title = "Today's Daily Block is ready"
-            services.notifications.body = "A fresh board is waiting on your street."
+            services.notifications.title = RHText.string("notify.title")
+            services.notifications.body = RHText.string("notify.body")
             #if DEBUG
             if PreviewRouter.launch?.pass != nil { showsPass = true }
             #endif
@@ -302,7 +302,7 @@ struct RowhouseShell: View {
         if let open = progress.openGames[mode], open.day != today {
             progress.clearOpenGame(mode: mode)
             save.setValue(progress, key: RowhouseProgress.key)
-            show("A new day, a new board")
+            show(RHText.string("toast.newDay"))
         }
         play(.daily)
     }
@@ -504,7 +504,7 @@ struct RowhouseShell: View {
     private func takeGift() {
         if payGift() > 0 {
             services.audio.play(.coin)
-            show("Come back tomorrow for the next one") // gift.tomorrow
+            show(RHText.string("gift.tomorrow"))
         }
     }
 
@@ -522,9 +522,9 @@ struct RowhouseShell: View {
                     services.audio.play(.coin)
                 }
             case .closedEarly:
-                show("The ad was closed early, so there is no reward.")
+                show(RHText.string("toast.adClosed"))
             case .notAvailable:
-                show("No ad is available right now.")
+                show(RHText.string("toast.noAd"))
             }
         }
     }
@@ -600,13 +600,13 @@ struct RowhouseShell: View {
         Task {
             switch await store.buy(kind) {
             case .success:
-                show(kind.isCoinPack ? "Thank you! Your coins are here." : "Thank you! No more forced ads.")
+                show(RHText.string(kind.isCoinPack ? "toast.thanksCoins" : "toast.thanksAds"))
             case .pending:
-                show("Your purchase is waiting for approval.")
+                show(RHText.string("toast.pending"))
             case .cancelled:
                 break
             case .failed:
-                show("The purchase did not go through. You can try again.")
+                show(RHText.string("toast.failed"))
             }
         }
     }
@@ -622,9 +622,9 @@ struct RowhouseShell: View {
                 services.economy.addCoins(RowhouseRules.freeCoins, source: "free_coins")
                 services.audio.play(.coin)
             case .closedEarly:
-                show("The ad was closed early, so there is no reward.")
+                show(RHText.string("toast.adClosed"))
             case .notAvailable:
-                show("No ad is available right now.")
+                show(RHText.string("toast.noAd"))
             }
         }
     }
@@ -647,7 +647,7 @@ struct RowhouseShell: View {
             return
         }
         guard services.economy.spendCoins(price, item: "skin_\(skin.rawValue)") else {
-            show("Not enough coins.")
+            show(RHText.string("toast.poor"))
             return
         }
         services.audio.play(.coin)
@@ -673,9 +673,9 @@ struct RowhouseShell: View {
                 dropOpenGame(mode: GameMode.endless.rawValue)
                 route = .play(makeSession(.endless))
             case .closedEarly:
-                show("The ad was closed early, so there is no reward.")
+                show(RHText.string("toast.adClosed"))
             case .notAvailable:
-                show("No ad is available right now.")
+                show(RHText.string("toast.noAd"))
             }
         }
     }
@@ -756,13 +756,13 @@ struct RowhouseShell: View {
             switch await store.buy(kind) {
             case .success:
                 showsPass = false
-                show("Thank you! No more forced ads.")
+                show(RHText.string("toast.thanksAds"))
             case .pending:
-                show("Your purchase is waiting for approval.")
+                show(RHText.string("toast.pending"))
             case .cancelled:
                 break
             case .failed:
-                show("The purchase did not go through. You can try again.")
+                show(RHText.string("toast.failed"))
             }
         }
     }
@@ -775,18 +775,18 @@ struct RowhouseShell: View {
             isRestoring = false
             guard found else {
                 if store.wasRestoreCancelled { return }
-                show("No earlier purchase was found. Coins stay on the phone they were bought on.")
+                show(RHText.string("toast.restoreNone"))
                 return
             }
-            let back: String
+            let key: String
             if store.isPass && store.hasRemoveAds {
-                back = "Your pass and Remove Ads are back."
+                key = "toast.restoreBoth"
             } else if store.isPass {
-                back = "Your pass is back."
+                key = "toast.restorePass"
             } else {
-                back = "Remove Ads is back."
+                key = "toast.restoreAds"
             }
-            show(back + " Coins stay on the phone they were bought on.")
+            show(RHText.string(key))
         }
     }
 
@@ -833,7 +833,7 @@ struct RowhouseShell: View {
             openURL(url) { accepted in
                 guard !accepted else { return }
                 UIPasteboard.general.string = address
-                show("Write to \(address). The address is copied.")
+                show(RHText.string("toast.mailCopied", ["mail": address]))
             }
         }
     }
@@ -877,7 +877,7 @@ struct RowhouseShell: View {
                 }
                 Task {
                     let granted = await services.notifications.turnOn()
-                    if !granted { show("Allow notifications for Rowhouse in the iPhone Settings first.") }
+                    if !granted { show(RHText.string("toast.notifyOff")) }
                 }
             }
         )
