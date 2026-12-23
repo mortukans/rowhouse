@@ -424,7 +424,7 @@ final class ReviewRobot {
         let before: RowhouseState = board.state
         touch.robotTime = ProcessInfo.processInfo.systemUptime
         board.touchesEnded(touches, with: nil)
-        marker.run(.sequence([.fadeOut(withDuration: 0.15), .removeFromParent()]))
+        marker.run(.sequence([.fadeOut(withDuration: 0.15), .removeFromParent()]), withKey: "fade")
         return board.state != before
     }
 
