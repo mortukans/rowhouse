@@ -166,7 +166,7 @@ shoot() {
 }
 
 # (never shut down all simulators: the machine may be shared)
-want() { [ "$PART" = all ] || [ "$PART" = "$1" ]; }
+want() { [ "$PART" = all ] && return 0; case ",$PART," in *",$1,"*) return 0 ;; esac; return 1; }
 
 for SIZE in 375 440; do
   want screens || continue

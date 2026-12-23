@@ -6,6 +6,7 @@
 #   screens all screenshots (390 / 375 / 440)
 #   videos  UI-test recordings; optional method names after the word, e.g. "videos test01FirstStart test02AdsLevels4to8"
 #   perf    speed pass (levels 1, 140, 300)
+# Parts can be joined with +, e.g. "tests+screens" or "videos+perf test05FailAndRevive test06Modes".
 # Simulators: $SIMULATOR_ID is used for the 390 set only if it is 390 x 844 points; others are created by ID
 # by review-capture.sh and deleted on exit. Exit code = the capture script's (0 = everything captured).
 set -uo pipefail
@@ -32,13 +33,16 @@ xcodegen generate || exit 1
 XC=(-project Rowhouse.xcodeproj -configuration Debug -destination "id=$SIMULATOR_ID"
     -derivedDataPath "$DERIVED_DATA" -clonedSourcePackagesDirPath "$PACKAGES_DIR" CODE_SIGNING_ALLOWED=NO)
 
-if [ "$PART" = tests ]; then
+RC_ALL=0
+run_tests() {
   xcodebuild clean build -scheme Rowhouse "${XC[@]}" 2>&1 | tee "$OUT/logs/build.txt"
-  grep -qF "** BUILD SUCCEEDED **" "$OUT/logs/build.txt" || exit 1
+  grep -qF "** BUILD SUCCEEDED **" "$OUT/logs/build.txt" || return 1
   xcodebuild test -scheme Rowhouse "${XC[@]}" -only-testing:RowhouseTests -parallel-testing-enabled NO 2>&1 | tee "$OUT/logs/tests.txt"
   grep -qE "\*\* TEST (EXECUTE )?SUCCEEDED \*\*" "$OUT/logs/tests.txt"
-  exit $?
-fi
+}
+case "+$PART+" in *+tests+*) run_tests || RC_ALL=1 ;; esac
+PART=$(echo "$PART" | tr '+' '\n' | grep -v '^tests$' | tr '\n' '+' | sed 's/+$//')
+[ -z "$PART" ] && exit $RC_ALL
 
 xcodebuild build-for-testing -scheme RowhouseReview "${XC[@]}" 2>&1 | tee "$OUT/logs/build-review.txt"
 grep -qF "** TEST BUILD SUCCEEDED **" "$OUT/logs/build-review.txt" || exit 1
@@ -52,8 +56,10 @@ TYPE=$(xcrun simctl list devices -j | python3 -c "import json,sys; d=json.load(s
 case "$TYPE" in *iPhone-16e*|*iPhone-14|*iPhone-13|*iPhone-13-Pro|*iPhone-12|*iPhone-12-Pro) SIM_390="$SIMULATOR_ID" ;; esac
 echo "given simulator type: $TYPE (used for 390: ${SIM_390:-no})"
 
-APP="$APP" XCTESTRUN="$XCTESTRUN" OUT="$OUT" RECORD_VIDEOS=true PART="$PART" VIDEO_TESTS="$VIDEO_TESTS" SIM_390="$SIM_390" \
-  bash Scripts/review-capture.sh
+# One capture-script call for all remaining parts, so console/ads/perf logs cover all of them.
+APP="$APP" XCTESTRUN="$XCTESTRUN" OUT="$OUT" RECORD_VIDEOS=true PART="$(echo "$PART" | tr '+' ',')" \
+  VIDEO_TESTS="$VIDEO_TESTS" SIM_390="$SIM_390" bash Scripts/review-capture.sh
 RC=$?
 echo "review-capture.sh exit code: $RC"
-exit $RC
+[ $RC -ne 0 ] && RC_ALL=1
+exit $RC_ALL
