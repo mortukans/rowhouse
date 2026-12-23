@@ -461,7 +461,7 @@ final class ReviewTests: XCTestCase {
             let alert = source.alerts.firstMatch
             guard alert.exists else { continue }
             for answer in answers {
-                let button = alert.buttons[answer]
+                let button = alert.buttons.matching(identifier: answer).firstMatch
                 if button.exists {
                     log("system alert: \(answer)")
                     button.tap()

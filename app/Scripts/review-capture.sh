@@ -267,6 +267,7 @@ else
       < /dev/null >> "$UITESTS_LOG" 2>&1
     RESULT=$?
     echo "end $(date '+%Y-%m-%d %H:%M:%S') exit=$RESULT" >> "$UITESTS_LOG"
+    [ "$RESULT" -ne 0 ] && echo "$METHOD exit $RESULT" >> "$LOGS/uitest-failures.txt"
     sleep 2
     # SIGINT makes simctl finish the MP4. Fall back to TERM if it is still running after 20 s.
     kill -INT "$REC_PID" 2>/dev/null || true
@@ -282,6 +283,7 @@ else
   done
   grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" "$UITESTS_LOG" | sort -u > "$LOGS/uitests-summary.txt" || true
   # The loop above runs in a subshell: check its results here.
+  [ -s "$LOGS/uitest-failures.txt" ] && fail "UI tests failed: $(tr '\n' ' ' < "$LOGS/uitest-failures.txt")"
   for PAIR in $(echo "$TESTS" | awk 'NF==2{print $1":"$2}'); do
     M=${PAIR%%:*}; V=${PAIR#*:}
     if [ -n "$VIDEO_TESTS" ]; then case " $VIDEO_TESTS " in *" $M "*) ;; *) continue ;; esac; fi
