@@ -1,0 +1,93 @@
+item,state,matches_reference,screenshot,bug_ids,note
+01_splash,done,TBD,screens/390/01_splash.png,,RHSplashScreen.swift; ~1.35 s; no ad
+02_onboarding_1,done,TBD,screens/390/02_onboarding_1.png,,OnboardingView/Model/Boards; real board; Skip
+03_onboarding_2,done,TBD,screens/390/03_onboarding_2.png,,row + column with one drop
+04_onboarding_3,done,TBD,screens/390/04_onboarding_3.png,,one-colour street; Open my town
+05_street,done,TBD,screens/390/05_street.png,C-026;C-025,300 plots scroll; gift button hides when taken; no refresh at midnight
+06_level_card,done,TBD,screens/390/06_level_card.png,,LevelCardSheet.swift; Play / Play again
+07_play_cobble,done,TBD,screens/390/07_play_cobble.png,C-008,banner from progress 6; adaptive banner height
+08_play_canal,done,TBD,screens/390/08_play_canal.png,,mailboxes + park trees
+09_play_snow,done,TBD,screens/390/09_play_snow.png,,snowy roofs
+10_play_market,done,TBD,screens/390/10_play_market.png,,Street Party goals
+11_play_harbour,done,TBD,screens/390/11_play_harbour.png,,meter starts at 88
+12_play_old_town,done,TBD,screens/390/12_play_old_town.png,,everything mixed
+13_drag_preview,done,TBD,screens/390/13_drag_preview.png,,no tilt; ghost 35% (package 62%)
+14_street_party,done,TBD,screens/390/14_street_party.png,C-012,sign + bunting + sky confetti; +5 coins
+15_night,done,TBD,screens/390/15_night.png,,dark sky; x2; lamp post in tray
+16_classic,done,TBD,screens/390/16_classic.png,,world rotates by endlessRunsFinished
+17_twist_card,done,TBD,screens/390/17_twist_card.png,C-011;C-035,TwistCardSheet; once per key
+18_helper_sheet,done,TBD,screens/390/18_helper_sheet.png,C-028,ad button hidden when no video (C-018)
+19_pause,done,TBD,screens/390/19_pause.png,C-001,auto-opens on background
+20_revive_offer,done,TBD,screens/390/20_revive_offer.png,C-002;C-003,ad or 100 coins; once per game every mode
+21_lost,done,TBD,screens/390/21_lost.png,,Try again = next attempt (new deal)
+22_win,done,TBD,screens/390/22_win.png,C-001;C-016,house builds; resident/landmark line; Daily variant text changed
+23_classic_over,done,TBD,screens/390/23_classic_over.png,C-002;C-030;C-019,"+N" button instead of "Double coins" words
+24_daily,done,TBD,screens/390/24_daily.png,C-026;C-037,month house; 60 coins once
+25_residents,done,TBD,screens/390/25_residents.png,,12 residents + 7 landmarks
+26_resident_card,done,TBD,screens/390/26_resident_card.png,,
+27_shop,done,TBD,screens/390/27_shop.png,C-023;C-028;C-033,six lights; Free coins +30
+28_pass_year,done,TBD,screens/390/28_pass_year.png,C-036;C-032,"7 days free" only when trial eligible
+29_pass_month,done,TBD,screens/390/29_pass_month.png,C-036,Subscribe
+30_settings,partly,TBD,screens/390/30_settings.png,C-031;C-022;C-017,Language row removed; Ad choices only where required
+31_daily_gift,done,TBD,screens/390/31_daily_gift.png,C-004;C-020,50 / 100 for ad; pass 100 / 200
+32_ad_placeholder,done,TBD,screens/390/32_ad_placeholder.png,,DEBUG -preview only; real builds use AdMob test ads
+Feature: 8x8 board + 37 shapes + tile variants/relink,done,TBD,,,RowhouseEngine.swift; HouseNode.swift
+Feature: place() rules (lines; combo/idle; scoring; +300 empty board),done,TBD,,,ported line by line from engine.js; no difference found
+Feature: Street Party (lamp = any colour; trees ignored),done,TBD,screens/390/14_street_party.png,C-012,
+Feature: evening meter + night round + lamp post,done,TBD,screens/390/15_night.png,,
+Feature: cats goal,done,TBD,,C-006,
+Feature: lanterns (also carried by pieces),done,TBD,,C-006,
+Feature: colour goal (boosted colour),done,TBD,,,
+Feature: mailboxes / letters,done,TBD,,C-006,
+Feature: park trees,done,TBD,,,
+Feature: snow (two clears),done,TBD,,C-006,
+Feature: Street Party goal (3 colours),done,TBD,,,
+Feature: early evening (meter 88),done,TBD,,,
+Feature: fair dealer + fairness test + mercy,done,TBD,,,RowhouseEngine.deal / RowhouseGenerator
+Feature: undo restores whole state incl. RNG,done,TBD,,C-012,coins/party count outside the state not undone
+Feature: 300 levels loaded from levels.json,done,TBD,,C-014,file identical to package; numbers from CI
+Feature: twist schedule + cards,done,TBD,screens/390/17_twist_card.png,C-011,
+Feature: stars by par + countdown,done,TBD,,,
+Feature: retry = new deal (seed + n x 7919),done,TBD,,,attempt counted at first move
+Feature: Daily Block fairDaily + streak + month house,done,TBD,screens/390/24_daily.png,C-026;C-037,
+Feature: Classic endless (hard +0.01/set max 0.60; best score),done,TBD,screens/390/16_classic.png,C-002,
+Feature: helper Undo,done,TBD,,C-012,start 3; 20 coins
+Feature: helper Hint (planner first move),done,TBD,,C-007;C-010,start 2; 30 coins; pass 3 free/day
+Feature: helper Crane,done,TBD,,C-024,start 2; 80 coins
+Feature: helper New set (van),done,TBD,,C-010;C-013,start 2; 60 coins
+Feature: revive Make room (once per game; ad or 100 coins),done,TBD,screens/390/20_revive_offer.png,C-002;C-003,coin way added in every mode
+Feature: drag input (pick-up area; tap rule; lift 58/26; gain 1.14; follow 55%; magnet; line preview),partly,TBD,screens/390/13_drag_preview.png,C-011,no tilt; ghost 35%; drop needs half-cell travel
+Feature: unfitting pieces drawn at 34%,done,TBD,,,
+Feature: save / restore open game,partly,TBD,,C-001;C-002;C-003;C-013;C-037,per-mode open games; game-over states not kept
+Feature: motion table timings,done,TBD,,,BoardTokens in BoardMotion.swift
+Feature: Reduce Motion,done,TBD,,,calm beam; no shake/confetti
+Feature: windows lit by meter x 0.85,done,TBD,,,RowhouseBoardScene.swift:298
+Feature: mayor mood (idle/happy/worried),done,TBD,,,
+Feature: sounds + variants + music ducking,done,TBD,,,"all 24 events, 43 files present; sound NOT TESTED on device"
+Feature: haptics,done,TBD,,,
+Feature: settings switches (sound; music; vibration; lift high),done,TBD,screens/390/30_settings.png,,
+Feature: language setting,missing,TBD,,,removed on purpose (English only)
+Feature: residents move-in + landmarks every 10th,done,TBD,screens/390/25_residents.png,,
+Feature: town street of 300 plots,done,TBD,screens/390/05_street.png,,
+Feature: after level 300,partly,TBD,,C-025,Next replays 300
+Feature: coin economy (150 start; 20+5/star; replay new stars; party 5; daily 60; gift 50; free 30; Classic score/250),done,TBD,,C-020;C-028;C-012,
+Feature: window lights (Moonlight 500; Rose 800; Mint 800; pass lights; Try once),done,TBD,screens/390/27_shop.png,C-016;C-023;C-033,
+Feature: interstitial pacing (first 4; 60 s; dense 15/40 s; 60 s after rewarded),done,TBD,,C-019,AdPacer + AdPacerTests
+Feature: banner from level 6 with space from level 1,done,TBD,,,adaptive banner
+Feature: app-open ad (4 h; day 2),done,TBD,,C-032,
+Feature: rewarded ads (helper; revive; double; gift; free coins; try once),partly,TBD,,C-004;C-005;C-018;C-021,hidden before consent
+Feature: consent UMP + ATT + Ad choices,done,TBD,,C-018,consent after level 3
+Feature: No-Ads Pass yearly/monthly + 7-day trial,done,TBD,screens/390/28_pass_year.png,C-015;C-020;C-034;C-036,purchases NOT TESTED
+Feature: Remove Ads forever,done,TBD,screens/390/27_shop.png,,purchase NOT TESTED
+Feature: coin packs,done,TBD,screens/390/27_shop.png,C-028,purchase NOT TESTED
+Feature: restore purchases,done,TBD,,C-017,
+Feature: pass daily hints + coins,done,TBD,,C-015;C-020,
+Feature: remote config,partly,TBD,,C-028,RemoteConfigURL empty; bundled file only
+Feature: analytics events (GAME-DESIGN 13),partly,TBD,,C-027,console only; names differ
+Feature: daily reminder notifications,partly,TBD,,C-031;C-022,no Settings switch
+Feature: review prompt,done,TBD,,,ReviewPrompt rules from remote config
+Feature: VoiceOver (tray; board; place actions),partly,TBD,,C-024;C-029,
+Feature: Dynamic Type (sheets; 130% on play),partly,TBD,,C-008;C-009,
+Feature: colour-blind distinct house styles,done,TBD,,,art unchanged from package
+Feature: iCloud save,missing,TBD,,,UseCloudSave false (optional in kit)
+Feature: Help / Privacy / Terms links,done,TBD,screens/390/30_settings.png,,GitHub Pages privacy; Apple EULA terms; mailto support
