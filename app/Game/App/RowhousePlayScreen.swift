@@ -347,6 +347,13 @@ struct RowhousePlayScreen<Board: View>: View {
             return
         }
         isLeaving = true
+        // R02 N-01: with no question due, leave right here, in the tap's own update, as Pause does. Leaving from
+        // a Task left the old result on screen (Classic "Street") although the tabs were already built.
+        if !services.isConsentDue(currentLevel: session.journeyLevel) {
+            logResultTap("leave.direct")
+            action()
+            return
+        }
         // R01 B-003 / R02 N-01: the route change must run on the main actor. After the consent await it could
         // resume elsewhere; the tabs were then built (VoiceOver saw them) but the screen kept the old result
         // until the next touch.

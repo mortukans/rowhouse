@@ -49,6 +49,9 @@ final class ConsentManager: ObservableObject {
     }
 
     /// Shows what still has to be asked, then starts the ads. Safe to call many times; does nothing once finished.
+    /// The flow would run (not finished and not running now).
+    var needsFlow: Bool { return !isRunning && !isFinished }
+
     func runFlowIfNeeded() async {
         guard !isRunning, !isFinished else { return }
         isRunning = true
