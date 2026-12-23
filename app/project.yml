@@ -134,6 +134,9 @@ targets:
       - path: GameKitLite/Sources/Core      # pure logic, compiled straight into the tests: no app needed
       - path: GameKitLite/Tests
       - path: Game/Rules
+      # The save format of open (and lost) games, for the R02 saving-rule tests. Foundation + Game/Rules only;
+      # if it ever needs app code, take it out here and test RowhouseProgress through the app instead.
+      - path: Game/App/RowhouseProgress.swift
       - path: GameTests
       - path: Resources/levels.json
         buildPhase: resources

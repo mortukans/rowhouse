@@ -15,6 +15,10 @@ final class ReviewTests: XCTestCase {
     private var holdAdsUntil = Date.distantPast
     /// When a consent form with no "do not consent" button was first seen.
     private var consentSeen: Date?
+    /// "Next" taps of this test so far (all drive calls), and the count when the first consent form or iOS
+    /// question came (R01 B-005: it must come after the result of level 3, when its Next is tapped).
+    private var totalNexts = 0
+    private var firstQuestionAtNext: Int?
 
     // MARK: Labels
 
@@ -32,6 +36,8 @@ final class ReviewTests: XCTestCase {
         began = Date()
         holdAdsUntil = .distantPast
         consentSeen = nil
+        totalNexts = 0
+        firstQuestionAtNext = nil
     }
 
     override func tearDown() {
@@ -41,15 +47,34 @@ final class ReviewTests: XCTestCase {
 
     // MARK: 01 first start
 
-    /// Freshly installed app (CI deletes it first): splash, consent if asked, tutorial (autoplay), levels 1 to 3.
+    /// Freshly installed app (CI deletes it first): splash, tutorial (autoplay), levels 1 to 3, then the consent and
+    /// tracking questions. Since R02 (B-005) they come AFTER the result screen of level 3, when its Next is tapped,
+    /// never between the last drop and the result.
     func test01FirstStart() {
         launch(["-uitest", "-autoplay", "-adlog", "-perflog"])
         log("splash")
         // The tutorial plays itself; "Open my town" appears at its end and is in journeyLabels.
         let nexts = drive(seconds: 270, advance: journeyLabels + ["Try again", "End game"], nextLimit: 3)
         log("levels won (Next taps): \(nexts)")
-        // Whatever comes after level 3 (consent, ad, street with level 4) stays on the video a little.
-        drive(seconds: 10, advance: consentRejectLabels, playStreetLevel: false)
+        // The Next of level 3 was just tapped: now the consent form (up to 5 s without network), the tracking
+        // question, then level 4. Up to 40 s on the video.
+        let end = Date().addingTimeInterval(40)
+        var lastAnswer = Date()
+        while Date() < end {
+            if handleInterruptions(ads: true) {
+                lastAnswer = Date()
+                sleep(1)
+                continue
+            }
+            // Form and tracking question both answered (8 s without a new one): level 4 stays on the video.
+            if firstQuestionAtNext != nil, Date().timeIntervalSince(lastAnswer) > 8 { break }
+            sleep(1)
+        }
+        if let at = firstQuestionAtNext {
+            log("B-005: first consent/tracking question after Next #\(at) (expected 3): \(at == 3 ? "ok" : "WRONG")")
+        } else {
+            log("B-005: no consent/tracking question seen within 40 s of the level 3 Next (offline, or not shown)")
+        }
     }
 
     // MARK: 02 ads, levels 4 to 8
@@ -131,7 +156,14 @@ final class ReviewTests: XCTestCase {
         launch(["-uitest", "-startLevel", "59", "-autoplay", "-adlog"])
         let won = drive(seconds: 200, advance: journeyLabels, nextLimit: 1)
         log("level 59 won: \(won)")
-        drive(seconds: 12, advance: ["No thanks"], playStreetLevel: false)
+        // R02 (B-005): the questions come when Next is tapped on the result, so they are answered here
+        // (form up to 5 s offline, then the tracking question).
+        drive(seconds: 40, advance: consentRejectLabels + ["No thanks"], playStreetLevel: false)
+        if let at = firstQuestionAtNext {
+            log("B-005: consent/tracking question after Next #\(at) (the result of level 59)")
+        } else {
+            log("B-005: no consent/tracking question after level 59 (already answered or offline)")
+        }
         app.terminate()
         launch(["-uitest", "-autoplayBad", "-adlog"])
         if !tapStreetLevel(60, timeout: 60) { log("Level 60 button not found") }
@@ -177,8 +209,15 @@ final class ReviewTests: XCTestCase {
         waitForStreet(timeout: 60)
 
         log("Daily Block")
+        // R02 (B-027): the Street button opens the Daily tab (month house, calendar); play starts from there.
         tapLabel(["Daily Block"], timeout: 10)
-        tapLabel(["Play today", "Play it again"], timeout: 4, quiet: true) // only if a Daily screen opens first
+        if let play = waitFor(["Play today", "Play it again"], timeout: 10) {
+            log("B-027: Daily tab opened: ok")
+            sleep(3) // the calendar stays on the video
+            tap(play)
+        } else {
+            log("B-027: no 'Play today' after the Daily Block button: WRONG (board opened straight away?)")
+        }
         drive(seconds: 40, advance: ["Got it", "No thanks"], playStreetLevel: false)
         backToStreet()
 
@@ -388,6 +427,133 @@ final class ReviewTests: XCTestCase {
         drive(seconds: 50, advance: journeyLabels + ["Try again"], doubleTaps: true)
     }
 
+    // MARK: 10 result buttons (R01 B-003)
+
+    /// B-003: "Back to street" on the Daily Block "Lights out" sheet once did not react. Ten times: lose the Daily
+    /// (bad autoplay), End game, close the ad if one comes, Back to street; the Street must show within 1 s.
+    /// A try where the consent/tracking question comes first (B-005 asks it when a result is left) is logged as such
+    /// and not counted; up to 13 tries are made to get 10 counted ones.
+    func test10ResultButtons() {
+        launch(["-uitest", "-startLevel", "30", "-autoplayBad", "-adlog"])
+        guard waitForStreet(timeout: 60) else { return }
+        var counted = 0
+        var stuck = 0
+        var slow = 0
+        var tryNumber = 0
+        while counted < 10 && tryNumber < 13 {
+            tryNumber += 1
+            log("B-003 try \(tryNumber): open the Daily")
+            guard tapLabel(["Daily Block"], timeout: 15),
+                  let play = waitFor(["Play today", "Play it again"], timeout: 10) else {
+                log("B-003 try \(tryNumber): could not start the Daily, back to the street")
+                tapLabel(["Street"], timeout: 5, quiet: true)
+                waitForStreet(timeout: 20)
+                continue
+            }
+            tap(play)
+            guard waitForNoRoom(timeout: 300) else {
+                log("B-003 try \(tryNumber): no 'No room left' within 300 s")
+                backToStreet()
+                waitForStreet(timeout: 30)
+                continue
+            }
+            sleep(2)
+            if !tapLabel(["End game"], timeout: 10) {
+                log("B-003 try \(tryNumber): no End game button")
+            }
+            // The interstitial, if one comes, then the Lights out sheet.
+            var back: XCUIElement?
+            let resultEnd = Date().addingTimeInterval(90)
+            while Date() < resultEnd {
+                if let found = find(["Back to street"]) {
+                    back = found
+                    break
+                }
+                handleInterruptions(ads: true)
+                usleep(500_000)
+            }
+            guard let backButton = back else {
+                log("B-003 try \(tryNumber): no 'Back to street' within 90 s")
+                continue
+            }
+            sleep(1) // the sheet is seen on the video
+            // Measured from just before the tap; XCTest's own wait for the app to settle after a tap is inside the
+            // number, so a slow "ok" is still worth a look on the video.
+            let streetButton = app.buttons.matching(NSPredicate(format: "label MATCHES %@", streetLevelRegex)).firstMatch
+            let tapped = Date()
+            tap(backButton)
+            var shownAfter: TimeInterval?
+            let left: TimeInterval = max(0.05, 1.0 - Date().timeIntervalSince(tapped))
+            if streetButton.waitForExistence(timeout: left) {
+                shownAfter = Date().timeIntervalSince(tapped)
+            }
+            let question: Bool = shownAfter == nil && isQuestionShown()
+            if let seconds = shownAfter {
+                counted += 1
+                let timeText: String = String(format: "%.2f", seconds) + " s"
+                if seconds <= 1.0 {
+                    report(tryNumber, "ok (" + timeText + ")")
+                } else {
+                    slow += 1
+                    report(tryNumber, "SLOW (street after " + timeText + ", over 1 s; check the video)")
+                }
+                sleep(2)
+                continue
+            }
+            if question {
+                // Not counted: the consent/tracking question came first. Answer it, then the street must follow.
+                let later: TimeInterval? = waitForStreetAfterTap(since: tapped, timeout: 30)
+                let streetText: String = later.map { "after " + String(format: "%.1f", $0) + " s" } ?? "NOT SEEN"
+                report(tryNumber, "question first (not counted), street " + streetText)
+                continue
+            }
+            counted += 1
+            stuck += 1
+            let labels: [String] = app.buttons.allElementsBoundByIndex.prefix(12).map { $0.label }
+            let later: TimeInterval? = waitForStreetAfterTap(since: tapped, timeout: 15)
+            let streetText: String = later.map { "street after " + String(format: "%.1f", $0) + " s" } ?? "no street in 15 s"
+            let buttonText: String = labels.joined(separator: " | ")
+            report(tryNumber, "STUCK (no street within 1 s; " + streetText + "; buttons: " + buttonText + ")")
+            if later == nil {
+                // Get out for the next try.
+                tapLabel(["Back to street", "Street"], timeout: 3, quiet: true)
+                waitForStreet(timeout: 30)
+            }
+        }
+        log("B-003 summary: \(counted - stuck - slow) of \(counted) ok, \(slow) slow, \(stuck) stuck, \(tryNumber) tries")
+    }
+
+    /// `[UITEST] B-003 try N: ...` exactly, plus the usual timed line.
+    private func report(_ tryNumber: Int, _ result: String) {
+        let line = "[UITEST] B-003 try \(tryNumber): \(result)"
+        print(line)
+        NSLog("%@", line)
+        log("B-003 try \(tryNumber): \(result)")
+    }
+
+    /// Answers questions and closes ads until the street shows; seconds since `since`, or nil.
+    private func waitForStreetAfterTap(since: Date, timeout: TimeInterval) -> TimeInterval? {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if streetLevelButton() != nil { return Date().timeIntervalSince(since) }
+            handleInterruptions(ads: true)
+            usleep(300_000)
+        }
+        return nil
+    }
+
+    /// A consent form or an iOS question (tracking, notifications) is on screen.
+    private func isQuestionShown() -> Bool {
+        if springboard.alerts.firstMatch.exists || app.alerts.firstMatch.exists { return true }
+        return find(consentRejectLabels + ["Consent"]) != nil
+    }
+
+    private func noteQuestion(_ what: String) {
+        guard firstQuestionAtNext == nil else { return }
+        firstQuestionAtNext = totalNexts
+        log("first \(what) seen after \(totalNexts) Next taps")
+    }
+
     // MARK: - Driving
 
     /// Plays the journey for up to `seconds`: closes ads and system alerts, taps the first of `advance` that is shown,
@@ -411,6 +577,7 @@ final class ReviewTests: XCTestCase {
                     log("rewarded ad: waiting 30 s before closing")
                 } else if tap(button, double: doubleTaps), label == "Next" {
                     nexts += 1
+                    totalNexts += 1
                     log("level won #\(nexts)")
                     if nexts >= nextLimit {
                         sleep(3)
@@ -446,12 +613,17 @@ final class ReviewTests: XCTestCase {
 
         if let reject = find(consentRejectLabels) {
             consentSeen = nil
+            noteQuestion("consent form")
             log("consent form: rejecting")
             return tap(reject)
         }
         if find(["Consent"]) != nil {
             // A consent form with no reject button: wait, then accept so the video can go on.
-            if consentSeen == nil { consentSeen = Date(); log("consent form without a reject button: waiting") }
+            if consentSeen == nil {
+                consentSeen = Date()
+                noteQuestion("consent form")
+                log("consent form without a reject button: waiting")
+            }
             if let seen = consentSeen, Date().timeIntervalSince(seen) > 30, let accept = find(["Consent"]) {
                 consentSeen = nil
                 log("consent: no other way on after 30 s, tapping Consent")
@@ -494,6 +666,9 @@ final class ReviewTests: XCTestCase {
         for source in sources {
             let alert = source.alerts.firstMatch
             guard alert.exists else { continue }
+            if source === springboard, alert.label.localizedCaseInsensitiveContains("track") {
+                noteQuestion("tracking question")
+            }
             for answer in answers {
                 let button = alert.buttons.matching(identifier: answer).firstMatch
                 if button.exists {

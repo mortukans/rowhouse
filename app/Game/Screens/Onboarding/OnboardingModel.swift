@@ -30,6 +30,8 @@ final class OnboardingModel: ObservableObject {
     private var flow: Task<Void, Never>?
     private var signTask: Task<Void, Never>?
     private var hintLoop: Task<Void, Never>?
+    /// The highest step already sent as `tutorial_step`, so a restarted step or a second onAppear sends nothing (R01 B-053).
+    private var loggedStep: Int = 0
 
     init(step: Int = 1) {
         let first: Int = min(OnboardingBoards.stepCount, max(1, step))
@@ -45,6 +47,7 @@ final class OnboardingModel: ObservableObject {
             self.services = services
             applySettings(to: scene)
         }
+        logStep()
         guard hintLoop == nil else { return }
         // The ghost of the right drop pulses on the board, as `G.hint` in the prototype. It goes on every touch
         // (the scene clears it) and comes back while the piece rests in the tray.
@@ -82,6 +85,14 @@ final class OnboardingModel: ObservableObject {
         startedAt = Date()
         scene = next
         sceneID += 1
+        logStep()
+    }
+
+    /// `tutorial_step` (kit event) once per step reached, 1...3. Also for Settings "How to play" (a new model each time).
+    private func logStep() {
+        guard step > loggedStep, let services = services else { return }
+        loggedStep = step
+        services.analytics.log(.tutorialStep(step))
     }
 
     private func applySettings(to scene: RowhouseBoardScene) {

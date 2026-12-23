@@ -13,6 +13,17 @@ struct BoardPlace: Identifiable, Equatable {
     var id: String { return "\(slot)-\(row)-\(column)" }
 }
 
+/// One VoiceOver custom action while the crane is out (R01 B-051): lift the patch around a house.
+struct BoardCraneSpot: Identifiable, Equatable {
+    /// Cell 0...63, the cell the touch path would pass to useCrane(at:).
+    let index: Int
+    /// Houses the crane would take away there.
+    let count: Int
+    let name: String
+
+    var id: Int { return index }
+}
+
 /// Everything VoiceOver reads on the board. Rebuilt after every move.
 struct BoardAccessInfo: Equatable {
     /// "Board, 40 of 64 places free".
@@ -111,6 +122,59 @@ enum BoardAccessText {
         let points: String = events.gained == 1 ? "1 point" : "\(events.gained) points"
         if lit.isEmpty { return "Placed, \(points)" }
         return (lit + [points]).joined(separator: ", ")
+    }
+
+    /// A cell that holds a house the crane can take (not empty, not a park), as RowhouseEngine.lift.
+    static func isHouse(_ state: RowhouseState, _ index: Int) -> Bool {
+        guard index >= 0, index < state.col.count else { return false }
+        let value: Int = state.col[index]
+        return value != RowhouseEngine.empty && value != RowhouseEngine.park
+    }
+
+    /// The cells RowhouseEngine.crane takes for a tap on `index`: the 3 x 3 patch around it, cut at the board edge.
+    /// A copy of the engine's loop (read only, the engine is not changed); keep the two the same.
+    static func cranePatch(_ index: Int) -> [Int] {
+        let side: Int = RowhouseEngine.side
+        let centreRow: Int = index / side
+        let centreColumn: Int = index % side
+        var patch: [Int] = []
+        for row in (centreRow - 1)...(centreRow + 1) where row >= 0 && row < side {
+            for column in (centreColumn - 1)...(centreColumn + 1) where column >= 0 && column < side {
+                patch.append(row * side + column)
+            }
+        }
+        return patch
+    }
+
+    /// Houses the crane would lift for a tap on `index`.
+    static func craneCount(_ state: RowhouseState, at index: Int) -> Int {
+        var count = 0
+        for cell in cranePatch(index) where isHouse(state, cell) { count += 1 }
+        return count
+    }
+
+    /// "Lifted 5 houses".
+    static func lifted(_ count: Int) -> String {
+        return count == 1 ? "Lifted 1 house" : "Lifted \(count) houses"
+    }
+
+    /// One action per house, the patches with the most houses first (top left first on a tie), at most 12.
+    /// Rows and columns 1-based.
+    static func craneSpots(_ state: RowhouseState) -> [BoardCraneSpot] {
+        let side: Int = RowhouseEngine.side
+        var spots: [BoardCraneSpot] = []
+        for index in 0..<min(state.col.count, side * side) where isHouse(state, index) {
+            let row: Int = index / side + 1
+            let column: Int = index % side + 1
+            spots.append(BoardCraneSpot(
+                index: index, count: craneCount(state, at: index),
+                name: "Lift the patch at row \(row), column \(column)"))
+        }
+        spots.sort { (a: BoardCraneSpot, b: BoardCraneSpot) -> Bool in
+            if a.count != b.count { return a.count > b.count }
+            return a.index < b.index
+        }
+        return Array(spots.prefix(12))
     }
 
     /// Everything but the planner's moves, which come later from a background task.

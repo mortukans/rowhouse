@@ -93,10 +93,18 @@ struct RowhouseBoardView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(model.boardDescription)
                 .accessibilityValue(model.access.streets)
+                .accessibilityHint(model.craneSpots.isEmpty ? "" : "Crane ready. Swipe up or down to choose a patch to lift")
                 .accessibilityActions {
-                    // The planner's best three first; every place is on the tray slots below.
-                    ForEach(model.access.best) { (place: BoardPlace) in
-                        Button(place.name) { model.place(place) }
+                    if model.craneSpots.isEmpty {
+                        // The planner's best three first; every place is on the tray slots below.
+                        ForEach(model.access.best) { (place: BoardPlace) in
+                            Button(place.name) { model.place(place) }
+                        }
+                    } else {
+                        // R01 B-051: while the crane is out, the patches with the most houses first (at most 12).
+                        ForEach(model.craneSpots) { (spot: BoardCraneSpot) in
+                            Button(spot.name) { model.lift(spot) }
+                        }
                     }
                 }
                 .overlay { BoardAccessTray(model: model) }

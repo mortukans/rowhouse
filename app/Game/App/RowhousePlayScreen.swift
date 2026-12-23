@@ -139,6 +139,12 @@ struct RowhousePlayScreen<Board: View>: View {
                 overlay = .paused
             }
         }
+        #if DEBUG
+        // R01 B-003: every change of the three values, so a stuck isBusy / isLeaving shows in the log.
+        .onChange(of: isBusy) { _, _ in logResultTap("state.isBusy") }
+        .onChange(of: isLeaving) { _, _ in logResultTap("state.isLeaving") }
+        .onChange(of: overlay) { _, _ in logResultTap("state.route") }
+        #endif
     }
 
     private func pauseTapped() {
@@ -237,9 +243,18 @@ struct RowhousePlayScreen<Board: View>: View {
             coinPrice: RowhouseRules.reviveCoins,
             canAffordCoins: economy.canAfford(RowhouseRules.reviveCoins),
             adAvailable: canWatchReviveAd,
-            onWatchAd: { Task { await revive() } },
-            onPayCoins: { reviveWithCoins() },
-            onEndGame: { Task { await finishFail() } }
+            onWatchAd: {
+                logResultTap("noRoom.watchAd")
+                Task { await revive() }
+            },
+            onPayCoins: {
+                logResultTap("noRoom.payCoins")
+                reviveWithCoins()
+            },
+            onEndGame: {
+                logResultTap("noRoom.endGame")
+                Task { await finishFail() }
+            }
         )
     }
 
@@ -259,8 +274,14 @@ struct RowhousePlayScreen<Board: View>: View {
                 streetStars: session.mode == .journey ? save.data.stars : [:],
                 skin: activeSkin,
                 canDouble: canDouble(info.coins),
-                onDouble: { Task { await doubleCoins(info.coins) } },
-                onNext: { leaveResult(next) }
+                onDouble: {
+                    logResultTap("win.double")
+                    Task { await doubleCoins(info.coins) }
+                },
+                onNext: {
+                    logResultTap("win.next")
+                    leaveResult(next)
+                }
             )
         } else if session.mode == .endless {
             ClassicOverScreen(
@@ -271,13 +292,31 @@ struct RowhousePlayScreen<Board: View>: View {
                 streetParties: info.parties,
                 bonusCoins: info.coins,
                 canDouble: canDouble(info.coins),
-                onPlayAgain: { leaveResult(next) },
-                onDouble: { Task { await doubleCoins(info.coins) } },
-                onStreet: { leaveResult(goHome) }
+                onPlayAgain: {
+                    logResultTap("classic.playAgain")
+                    leaveResult(next)
+                },
+                onDouble: {
+                    logResultTap("classic.double")
+                    Task { await doubleCoins(info.coins) }
+                },
+                onStreet: {
+                    logResultTap("classic.street")
+                    leaveResult(goHome)
+                }
             )
         } else {
             // A retry deals new pieces on the same board (the board counts the attempt).
-            LostSheet(onTryAgain: { leaveResult(retry) }, onHome: { leaveResult(goHome) })
+            LostSheet(
+                onTryAgain: {
+                    logResultTap("lightsOut.tryAgain")
+                    leaveResult(retry)
+                },
+                onHome: {
+                    logResultTap("lightsOut.backToStreet")
+                    leaveResult(goHome)
+                }
+            )
         }
     }
 
@@ -296,11 +335,40 @@ struct RowhousePlayScreen<Board: View>: View {
     /// From a result screen. The consent questions come here, after the player has seen the result, and not between
     /// the last drop and the win (R01 B-005). The next level then gives the first ad time to load (B-023).
     private func leaveResult(_ action: @escaping () -> Void) {
-        guard !isLeaving, !isBusy else { return }
+        guard !isLeaving, !isBusy else {
+            logResultTap("leave.ignored")
+            return
+        }
         isLeaving = true
         Task {
             await services.askConsentIfDue(currentLevel: session.journeyLevel)
+            logResultTap("leave.consentDone")
             action()
+        }
+    }
+
+    /// R01 B-003, DEBUG only: the state at every tap on a result screen (win, Lights out, Classic over, No room left).
+    /// A tap that never reaches here was swallowed by `.disabled(isBusy || isLeaving)`; the onChange lines below show that.
+    private func logResultTap(_ button: String) {
+        #if DEBUG
+        let line: String = "[RESULT] tap=\(button) isBusy=\(isBusy) isLeaving=\(isLeaving) route=\(overlayName) "
+            + "mode=\(session.mode.rawValue) level=\(session.level) adOpen=\(director.isShowingAd)"
+        NSLog("%@", line)
+        #endif
+    }
+
+    /// The play screen's own route: which sheet or result is up.
+    private var overlayName: String {
+        switch overlay {
+        case .none: return "board"
+        case .paused: return "paused"
+        case .twist(let key): return "twist(\(key))"
+        case .helper(let key): return "helper(\(key))"
+        case .reviveOffer: return "noRoomLeft"
+        case .reminder: return "reminder"
+        case .result(let info):
+            if info.didWin { return "result(win)" }
+            return session.mode == .endless ? "result(classicOver)" : "result(lightsOut)"
         }
     }
 
@@ -453,7 +521,7 @@ struct RowhousePlayScreen<Board: View>: View {
     // MARK: Helpers (18_helper_sheet)
 
     private func helperPrice(_ kind: HelperKind) -> Int {
-        return RowhouseRules.prices[kind.rawValue] ?? kind.defaultPrice
+        return kind.price(rules: services.config.values.economy)
     }
 
     private func helperPlacement(_ kind: HelperKind) -> RewardedPlacement {
@@ -481,7 +549,7 @@ struct RowhousePlayScreen<Board: View>: View {
         defer { isBusy = false }
         switch await services.watchRewarded(helperPlacement(kind)) {
         case .earned:
-            grantHelper(kind)
+            grantHelper(kind, source: "ad")
         case .closedEarly:
             show("The ad was closed early, so there is no reward.")
         case .notAvailable:
@@ -496,11 +564,13 @@ struct RowhousePlayScreen<Board: View>: View {
             return
         }
         services.audio.play(.coin)
-        grantHelper(kind)
+        grantHelper(kind, source: "coins")
     }
 
-    private func grantHelper(_ kind: HelperKind) {
+    /// - Parameter source: how it was got, for `helper_got` (R01 B-053): "ad" or "coins".
+    private func grantHelper(_ kind: HelperKind, source: String) {
         economy.addBooster(kind.rawValue)
+        services.analytics.log(.custom(name: "helper_got", params: ["kind": kind.rawValue, "source": source]))
         note = nil
         if overlay == .helper(kind.rawValue) { overlay = .none }
         RowhousePlayBridge.granted(kind.rawValue)

@@ -304,6 +304,8 @@ struct WinScreen: View {
         }
         .padding(18)
         .rhCard(radius: 30)
+        // B-017: the small texts grow with Dynamic Type, capped like the sheets so the card keeps its shape.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     @ViewBuilder
@@ -320,19 +322,22 @@ struct WinScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // win.resident
                     Text("\(name) moved in")
-                        .font(RH.font(17, .bold))
+                        .font(RH.sheetFont(17, .bold))
                         .foregroundStyle(RH.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     // win.residentSub
                     Text("See who lives here in Residents")
-                        .font(RH.font(14, .semibold))
+                        .font(RH.sheetFont(14, .semibold))
                         .foregroundStyle(RH.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
         case .landmark(let name):
             // win.landmark
             Text("New landmark: \(name)")
-                .font(RH.font(17, .bold))
+                .font(RH.sheetFont(17, .bold))
                 .foregroundStyle(RH.inkSoft)
                 .multilineTextAlignment(.center)
         }

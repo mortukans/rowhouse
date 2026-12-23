@@ -1,4 +1,5 @@
 import Combine
+import QuartzCore
 import SwiftUI
 
 /// Builds every service once and wires them together. Create one in the App struct and pass it to AppShell.
@@ -102,9 +103,12 @@ final class GameServices: ObservableObject {
     }
 
     /// Call once when the first screen appears.
+    /// R01-07: the work below (all sounds decoded, StoreKit, remote config, consent refresh and with it the ad SDK
+    /// start) waits until the first screen has really been drawn. Same steps, same order, only after the first frame.
     func start() async {
         guard !isStarted else { return }
         isStarted = true
+        await FirstFrames.wait()
         analytics.log(.appOpened(day: DayClock.dayNumber(of: Date(), installedAt: save.data.installedAt)))
         audio.prepare(sounds: gameSounds)
         notifications.reschedule()
@@ -149,5 +153,52 @@ final class GameServices: ObservableObject {
     func watchRewarded(_ placement: RewardedPlacement) async -> RewardedOutcome {
         await consent.runFlowIfNeeded()
         return await director.watchRewarded(placement)
+    }
+}
+
+/// R01-07: waits until the screen has shown a few new frames, so start-up work never delays the first picture.
+/// A CADisplayLink counts the frames; after `timeout` seconds it gives up and goes on (no frames come while the
+/// app was launched in the background).
+@MainActor
+final class FirstFrames: NSObject {
+    private var link: CADisplayLink?
+    private var framesLeft: Int = 0
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    static func wait(frames: Int = 2, timeout: Double = 0.5) async {
+        let waiter = FirstFrames()
+        await waiter.run(frames: frames, timeout: timeout)
+    }
+
+    private func run(frames: Int, timeout: Double) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            self.continuation = done
+            self.framesLeft = max(1, frames)
+            let link = CADisplayLink(target: self, selector: #selector(FirstFrames.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+            let nanoseconds: UInt64 = UInt64(max(0.05, timeout) * 1_000_000_000)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: nanoseconds)
+                self?.finish()
+            }
+        }
+    }
+
+    @objc private func tick(_ sender: CADisplayLink) {
+        framesLeft -= 1
+        if framesLeft <= 0 {
+            finish()
+        }
+    }
+
+    /// Runs once: the second call (frames and timeout both arrive) finds no continuation.
+    private func finish() {
+        link?.invalidate()
+        link = nil
+        if let done = continuation {
+            continuation = nil
+            done.resume()
+        }
     }
 }

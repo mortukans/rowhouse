@@ -30,6 +30,13 @@ struct RHShopScreen: View {
     let onTrySkin: (RHSkin) -> Void
     /// False when no rewarded video is loaded: "Free coins" and "Try once" give way to "No video right now".
     let adAvailable: Bool
+    /// What the coin packs pay (R01 B-054): pass `services.config.values.economy`, the same rules
+    /// GameServices' `store.onCoinPurchase` pays from. The default equals today's bundled values (600 / 1,800 / 4,500).
+    let economyRules: EconomyRules
+
+    /// The light the player just tapped (Use or buy); `skin_set` is sent when the selection really becomes it.
+    @State private var askedSkin: RHSkin? = nil
+    @EnvironmentObject private var services: GameServices
 
     init(
         tab: Binding<RHTab>,
@@ -51,7 +58,8 @@ struct RHShopScreen: View {
         onUseSkin: @escaping (RHSkin) -> Void,
         onBuySkin: @escaping (RHSkin) -> Void,
         onTrySkin: @escaping (RHSkin) -> Void,
-        adAvailable: Bool = true
+        adAvailable: Bool = true,
+        economyRules: EconomyRules = EconomyRules()
     ) {
         self._tab = tab
         self.tabDots = tabDots
@@ -73,6 +81,7 @@ struct RHShopScreen: View {
         self.onBuySkin = onBuySkin
         self.onTrySkin = onTrySkin
         self.adAvailable = adAvailable
+        self.economyRules = economyRules
     }
 
     private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
@@ -94,13 +103,13 @@ struct RHShopScreen: View {
                         MetaSectionTitle(title: "Coins") // shop.coins
                             .padding(.top, 4)
                         LazyVGrid(columns: columns, spacing: 12) {
-                            CoinPackTile(image: "coins_s", amount: 600, name: "Purse", price: smallPackPrice, popular: false) { // shop.pack1
+                            CoinPackTile(image: "coins_s", amount: economyRules.coinPackSmall, name: "Purse", price: smallPackPrice, popular: false) { // shop.pack1
                                 onBuy(.coinsSmall)
                             }
-                            CoinPackTile(image: "coins_m", amount: 1800, name: "Jar", price: mediumPackPrice, popular: true) { // shop.pack2
+                            CoinPackTile(image: "coins_m", amount: economyRules.coinPackMedium, name: "Jar", price: mediumPackPrice, popular: true) { // shop.pack2
                                 onBuy(.coinsMedium)
                             }
-                            CoinPackTile(image: "coins_l", amount: 4500, name: "Chest", price: largePackPrice, popular: false) { // shop.pack3
+                            CoinPackTile(image: "coins_l", amount: economyRules.coinPackLarge, name: "Chest", price: largePackPrice, popular: false) { // shop.pack3
                                 onBuy(.coinsLarge)
                             }
                         }
@@ -123,8 +132,14 @@ struct RHShopScreen: View {
                                     skin: skin,
                                     owned: isOwned(skin),
                                     inUse: skin == selectedSkin,
-                                    onUse: { onUseSkin(skin) },
-                                    onBuy: { onBuySkin(skin) },
+                                    onUse: {
+                                        askedSkin = skin
+                                        onUseSkin(skin)
+                                    },
+                                    onBuy: {
+                                        askedSkin = skin
+                                        onBuySkin(skin)
+                                    },
                                     onPass: onSeePass,
                                     onTry: { onTrySkin(skin) },
                                     adAvailable: adAvailable
@@ -135,11 +150,20 @@ struct RHShopScreen: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 14)
                     .padding(.bottom, 24)
+                    // B-017: reading texts grow with Dynamic Type, capped like the sheets so the tiles keep their shape.
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             RHTabBar(selection: $tab, dots: tabDots)
+        }
+        .onChange(of: selectedSkin) { _, newSkin in
+            // B-053: skin_set once the light the player picked here is really in use (not on a failed buy,
+            // not when a pass light falls back on its own).
+            guard let asked = askedSkin, asked == newSkin else { return }
+            askedSkin = nil
+            services.analytics.log(.custom(name: "skin_set", params: ["skin": newSkin.rawValue]))
         }
     }
 
@@ -165,7 +189,7 @@ struct RHShopScreen: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Text(passActive ? "Your pass is active" : "No forced ads, daily hints and coins") // pass.active, shop.passSub
-                        .font(RH.font(14, .bold))
+                        .font(RH.sheetFont(14, .bold))
                         .foregroundColor(RH.hex("#F1E6FF"))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -212,12 +236,12 @@ struct RHShopScreen: View {
                 .frame(width: 54, height: 54)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Remove Ads forever") // shop.forever
-                    .font(RH.font(18, .heavy))
+                    .font(RH.sheetFont(18, .heavy))
                     .foregroundColor(RH.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Text("One payment. Ads you choose to watch stay.") // shop.foreverSub
-                    .font(RH.font(14, .bold))
+                    .font(RH.sheetFont(14, .bold))
                     .foregroundColor(RH.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -241,11 +265,15 @@ struct RHShopScreen: View {
                     .frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Free coins") // shop.free
-                        .font(RH.font(21, .heavy))
+                        .font(RH.sheetFont(21, .heavy))
                         .foregroundColor(RH.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Text("Watch an ad") // shop.freeSub
-                        .font(RH.font(15, .bold))
+                        .font(RH.sheetFont(15, .bold))
                         .foregroundColor(RH.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 8)
                 Image("coin")
@@ -290,8 +318,10 @@ struct CoinPackTile: View {
                 .minimumScaleFactor(0.7)
                 .padding(.top, 0)
             Text(name)
-                .font(RH.font(15, .bold))
+                .font(RH.sheetFont(15, .bold))
                 .foregroundColor(RH.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             GlossyButton(price ?? "…", color: .green, height: .short, icon: nil, subtitle: nil, badge: nil, action: action)
                 .disabled(price == nil)
                 .padding(.top, 8)
@@ -341,7 +371,7 @@ struct SkinTile: View {
             .frame(height: 84)
 
             Text(skin.title) // skin.*
-                .font(RH.font(15, .heavy))
+                .font(RH.sheetFont(15, .heavy))
                 .foregroundColor(RH.ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

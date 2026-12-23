@@ -31,6 +31,9 @@ struct PassScreen: View {
     /// False while StoreKit products are missing: no subscribing, one short line instead of the fine print.
     let pricesLoaded: Bool
     let onRetryPrices: () -> Void
+    /// Pass gift and free hints as the economy pays them (R01 B-054): pass `services.config.values.economy`.
+    /// The default equals today's bundled values (100 coins, 3 hints).
+    let economyRules: EconomyRules
 
     init(
         yearlyPrice: String,
@@ -48,7 +51,8 @@ struct PassScreen: View {
         trialDays: Int? = 7,
         savePercent: Int? = 58,
         pricesLoaded: Bool = true,
-        onRetryPrices: @escaping () -> Void = {}
+        onRetryPrices: @escaping () -> Void = {},
+        economyRules: EconomyRules = EconomyRules()
     ) {
         self.yearlyPrice = yearlyPrice
         self.monthlyPrice = monthlyPrice
@@ -66,6 +70,7 @@ struct PassScreen: View {
         self.savePercent = savePercent
         self.pricesLoaded = pricesLoaded
         self.onRetryPrices = onRetryPrices
+        self.economyRules = economyRules
     }
 
     // MARK: Words (strings.en.json "pass", prices filled in from the inputs)
@@ -138,6 +143,8 @@ struct PassScreen: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
+            // B-017: reading texts grow with Dynamic Type up to the sheets' cap; past the regular layout it scrolls.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
 
             // Drawn last: visible from the first frame, always tappable.
             // Square ✕ as in the design (28_pass_year).
@@ -158,8 +165,10 @@ struct PassScreen: View {
                 // The mayor stands on the sign, not behind it (R01 B-033).
                 .padding(.top, compact ? -4 : 0)
             Text("Quiet evenings in town") // pass.sub
-                .font(RH.font(compact ? 17 : 19, .bold))
+                .font(RH.sheetFont(compact ? 17 : 19, .bold))
                 .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .padding(.top, compact ? 4 : 6)
 
             Spacer(minLength: compact ? 8 : 12)
@@ -202,7 +211,7 @@ struct PassScreen: View {
             .opacity((isBusy || !pricesLoaded) && !passActive ? 0.7 : 1.0)
 
             Text(finePrint)
-                .font(RH.font(compact ? 12 : 13, .semibold))
+                .font(RH.sheetFont(compact ? 12 : 13, .semibold))
                 .foregroundColor(RH.hex("#F1E6FF"))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -262,8 +271,8 @@ struct PassScreen: View {
     private func benefits(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             benefitRow(icon: "noads", text: "No banners and no ads between levels", compact: compact) // pass.b1
-            benefitRow(icon: "bulb", text: "3 free hints every day", compact: compact) // pass.b2
-            benefitRow(icon: "coin", text: "100 coins as a gift every day", compact: compact) // pass.b3
+            benefitRow(icon: "bulb", text: "\(economyRules.passFreeHintsPerDay) free hints every day", compact: compact) // pass.b2
+            benefitRow(icon: "coin", text: "\(economyRules.passDailyCoins) coins as a gift every day", compact: compact) // pass.b3
             benefitRow(icon: "h7M1", text: "Exclusive pass skins", compact: compact) // pass.b4
         }
         .padding(.horizontal, 14)
@@ -279,7 +288,7 @@ struct PassScreen: View {
                 .scaledToFit()
                 .frame(width: compact ? 24 : 30, height: compact ? 24 : 30)
             Text(text)
-                .font(RH.font(compact ? 15 : 16, .bold))
+                .font(RH.sheetFont(compact ? 15 : 16, .bold))
                 .foregroundColor(RH.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -324,15 +333,17 @@ struct PassPlanCard: View {
         Button(action: action) {
             VStack(spacing: compact ? 1 : 3) {
                 Text(title)
-                    .font(RH.font(compact ? 16 : 18, .heavy))
+                    .font(RH.sheetFont(compact ? 16 : 18, .heavy))
                     .foregroundColor(RH.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text(price)
-                    .font(RH.font(compact ? 19 : 21, .heavy))
+                    .font(RH.sheetFont(compact ? 19 : 21, .heavy))
                     .foregroundColor(RH.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(detail)
-                    .font(RH.font(compact ? 13 : 14, .bold))
+                    .font(RH.sheetFont(compact ? 13 : 14, .bold))
                     .foregroundColor(RH.inkSoft)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

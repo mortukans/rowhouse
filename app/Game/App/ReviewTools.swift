@@ -127,6 +127,14 @@ enum ReviewTools {
 
     // MARK: Output
 
+    /// -perflog only: `[PERF] mark=<name> ms=<since process start>`, for the R01-07 start-up steps
+    /// (services_ready, first_frames, levels_ready; launch_to_first_frame_ms comes from ReviewPerfLog).
+    static func mark(_ name: String) {
+        guard logsPerf else { return }
+        let ms: Int = Int(((Date().timeIntervalSince1970 - processStart) * 1000).rounded())
+        log("[PERF] mark=\(name) ms=\(ms)")
+    }
+
     static func seconds() -> String {
         return String(format: "%.1f", Date().timeIntervalSince1970 - processStart)
     }

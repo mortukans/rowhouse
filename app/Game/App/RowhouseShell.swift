@@ -186,7 +186,13 @@ struct RowhouseShell: View {
                 route = .tabs
             }, step: previewOnboardingStep)
         case .tabs:
-            tabScreen
+            // The world's sky stays behind every tab, so a tab change never shows one frame of plain purple
+            // while the next screen's picture comes up (R01 B-029).
+            ZStack {
+                RH.sky(world: tabWorld, night: isNightNow)
+                    .ignoresSafeArea()
+                tabScreen
+            }
                 .onAppear {
                     #if DEBUG
                     ReviewTools.menuScreen = tab.rawValue
@@ -219,6 +225,7 @@ struct RowhouseShell: View {
                         })
                 },
                 next: {
+                    logResultRoute("next")
                     RowhouseTrySkin.current = nil
                     if session.mode == .daily {
                         tab = .daily
@@ -233,11 +240,13 @@ struct RowhouseShell: View {
                 },
                 retry: {
                     // After a loss: the board has counted the attempt and dropped its open game.
+                    logResultRoute("retry")
                     RowhouseTrySkin.current = nil
                     route = .play(PlaySession(mode: session.mode, level: session.level, seed: session.seed))
                 },
                 restart: { restart(session) },
                 goHome: {
+                    logResultRoute("goHome")
                     RowhouseTrySkin.current = nil
                     route = .tabs
                 }
@@ -255,7 +264,7 @@ struct RowhouseShell: View {
             dailyScreen
         case .residents:
             ResidentsScreen(
-                tab: $tab,
+                tab: tabSelection,
                 tabDots: tabDots,
                 coins: save.data.coins,
                 levelsDone: save.data.highestLevelFinished,
@@ -282,6 +291,55 @@ struct RowhouseShell: View {
     private func play(_ mode: GameMode) {
         tapFeel()
         route = .play(makeSession(mode))
+    }
+
+    /// R01 B-063: today's board is today's. An unfinished Daily Block of an earlier day is dropped (the board would
+    /// not take it back anyway, see RowhouseBoardModel.savedState) and the player is told once, with one line.
+    private func playDaily() {
+        let mode: String = GameMode.daily.rawValue
+        let today: Int = RowhouseGenerator.dayNumber(for: Date())
+        var progress = save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
+        if let open = progress.openGames[mode], open.day != today {
+            progress.clearOpenGame(mode: mode)
+            save.setValue(progress, key: RowhouseProgress.key)
+            show("A new day, a new board")
+        }
+        play(.daily)
+    }
+
+    /// The tab bar's binding. Tapping the tab that is already open changes nothing (R01 B-029).
+    private var tabSelection: Binding<RHTab> {
+        return Binding(
+            get: { tab },
+            set: { (picked: RHTab) in
+                guard picked != tab else { return }
+                tab = picked
+            }
+        )
+    }
+
+    /// The world of the next street level: its sky stays behind the tabs (R01 B-029).
+    private var tabWorld: Int {
+        let next: Int = min(levelCount, max(1, save.data.highestLevelFinished + 1))
+        return RowhouseStreet.world(of: next)
+    }
+
+    /// R01 B-003, DEBUG only: what the shell does when a result screen hands back a button.
+    private func logResultRoute(_ action: String) {
+        #if DEBUG
+        let line: String = "[RESULT] shell action=\(action) route=\(routeName) isBusy=\(isBusy)"
+        NSLog("%@", line)
+        #endif
+    }
+
+    private var routeName: String {
+        switch route {
+        case .splash: return "splash"
+        case .onboarding: return "onboarding"
+        case .tabs: return "tabs(\(tab.rawValue))"
+        case .restart(let session): return "restart(\(session.mode.rawValue) \(session.level))"
+        case .play(let session): return "play(\(session.mode.rawValue) \(session.level))"
+        }
     }
 
     private func playLevel(_ level: Int) {
@@ -386,6 +444,7 @@ struct RowhouseShell: View {
         // Set after init so the memberwise argument order does not matter. The gift sheet hides "Watch an ad".
         model.adAvailable = canWatchRewarded
         model.isGiftBusy = isBusy
+        model.giftAmount = giftCoins
         _ = dayTick
         return model
     }
@@ -394,7 +453,7 @@ struct RowhouseShell: View {
         let model = streetModel
         return StreetScreen(
             model: model,
-            tab: $tab,
+            tab: tabSelection,
             cardFor: { level in levelCard(level, currentLevel: model.currentLevel) },
             onPlayLevel: { level in playLevel(level) },
             onClassic: { play(.endless) },
@@ -409,7 +468,9 @@ struct RowhouseShell: View {
             onShop: { tab = .shop },
             onPass: { openPass(from: "street") },
             onGiftTake: { takeGift() },
-            onGiftWatchAd: { watchGiftAd() }
+            onGiftWatchAd: { watchGiftAd() },
+            // One sign on screen while Settings is open (R01 B-036).
+            hidesStreetSign: showsSettings
         )
     }
 
@@ -423,9 +484,15 @@ struct RowhouseShell: View {
 
     /// Pays today's gift once (Economy keeps the once-a-day key). The design's amount (50, 100 with the pass)
     /// is what the sheet promised, so it is topped up if the remote config pays less.
+    /// What the gift sheet shows and payGift pays (R01 B-054): one function for both.
+    private var giftCoins: Int {
+        return DailyGiftSheet.coins(nextGiftCoins: services.economy.nextGiftCoins,
+                                    rules: services.config.values.economy, hasPass: store.isPass)
+    }
+
     private func payGift() -> Int {
         let economy = services.economy
-        let promised = streetModel.giftAmount
+        let promised = giftCoins
         let paid = economy.claimDailyGift()
         guard paid > 0 else { return 0 }
         if promised > paid {
@@ -477,7 +544,7 @@ struct RowhouseShell: View {
             }
         }
         return DailyScreen(
-            tab: $tab,
+            tab: tabSelection,
             tabDots: tabDots,
             coins: save.data.coins,
             dayOfMonth: today,
@@ -486,7 +553,7 @@ struct RowhouseShell: View {
             streak: services.economy.currentStreak(),
             playedToday: services.economy.isDailyDone(),
             leadingBlanks: DailyScreen.mondayFirstBlanks(for: now, calendar: calendar),
-            onPlay: { play(.daily) },
+            onPlay: { playDaily() },
             onCoins: { tab = .shop }
         )
     }
@@ -499,7 +566,7 @@ struct RowhouseShell: View {
 
     private var shopScreen: some View {
         RHShopScreen(
-            tab: $tab,
+            tab: tabSelection,
             tabDots: tabDots,
             coins: save.data.coins,
             passActive: store.isPass,
@@ -518,7 +585,8 @@ struct RowhouseShell: View {
             onUseSkin: { skin in useSkin(skin) },
             onBuySkin: { skin in buySkin(skin) },
             onTrySkin: { skin in trySkin(skin) },
-            adAvailable: canWatchRewarded
+            adAvailable: canWatchRewarded,
+            economyRules: services.config.values.economy
         )
         .onAppear {
             if store.products.isEmpty {
@@ -646,7 +714,8 @@ struct RowhouseShell: View {
                 trialDays: passTrialDays,
                 savePercent: passSavePercent,
                 pricesLoaded: store.products[.passYearly] != nil && store.products[.passMonthly] != nil,
-                onRetryPrices: { Task { await store.loadProducts() } }
+                onRetryPrices: { Task { await store.loadProducts() } },
+                economyRules: services.config.values.economy
             )
             RowhouseToastLayer(text: note)
         }

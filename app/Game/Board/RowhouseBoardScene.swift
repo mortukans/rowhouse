@@ -22,6 +22,8 @@ final class RowhouseBoardScene: SKScene {
     var onFly: ((String, String, CGPoint) -> Void)?
     /// Told to the outside after the crane has worked, so the counter can go down.
     var onCraneUsed: (() -> Void)?
+    /// Houses the last crane took away, read by onCraneUsed for the VoiceOver "Lifted N houses".
+    private(set) var lastCraneLift = 0
     /// After every layout: the three tray slots in the SKView's own coordinates (top left), for VoiceOver.
     var onLayout: (([CGRect]) -> Void)?
     /// After every layout: the board with its stone frame (8 points around the cells) in the SKView's own coordinates (top left).
@@ -793,10 +795,24 @@ final class RowhouseBoardScene: SKScene {
         return true
     }
 
+    /// VoiceOver crane (R01 B-051): the same checks and the same useCrane(at:) as a tap on a house.
+    /// Returns false, and changes nothing, when the crane is not out or the cell holds no house.
+    @discardableResult
+    func craneFromAccess(at index: Int) -> Bool {
+        guard isBuilt, drag == nil, state.over == 0, isPickingForCrane,
+              index >= 0, index < state.col.count,
+              state.col[index] != RowhouseEngine.empty, state.col[index] != RowhouseEngine.park else { return false }
+        clearHint()
+        isPickingForCrane = false
+        useCrane(at: index)
+        return true
+    }
+
     private func useCrane(at index: Int) {
         cancelDrag()
         previous = nil
         let result = RowhouseEngine.crane(state, cell: index)
+        lastCraneLift = result.events.cleared.count
         liftAway(result.events.cleared)
         state = result.state
         for item in result.events.items {

@@ -46,6 +46,17 @@ enum HelperKind: String, CaseIterable {
         case .van: return 60
         }
     }
+
+    /// The coin price the game charges (R01 B-054): Hint from `hintCost`, Crane from `boosterCost` (the economy
+    /// remote config), Undo and New set from `RowhouseRules.prices` (no remote key). Pass
+    /// `services.config.values.economy`; with today's values this is 20 / 30 / 80 / 60, as before.
+    func price(rules: EconomyRules) -> Int {
+        switch self {
+        case .hint: return rules.hintCost
+        case .crane: return rules.boosterCost
+        case .undo, .van: return RowhouseRules.prices[rawValue] ?? defaultPrice
+        }
+    }
 }
 
 /// 18_helper_sheet. Tapping a helper with 0 left: what it does, "Watch an ad for 1", "Buy 1 · 80".
@@ -59,7 +70,8 @@ struct HelperSheet: View {
     private let onClose: () -> Void
 
     /// - Parameters:
-    ///   - price: nil uses `kind.defaultPrice`; pass `RowhouseRules.prices[key]` to stay in sync.
+    ///   - price: what the buy really costs; pass the same `kind.price(rules:)` the payment uses.
+    ///     nil uses `kind.price(rules: EconomyRules())` (the bundled defaults: 20 / 30 / 80 / 60).
     ///   - canAfford: coins >= price. If false the buy button looks disabled and "Not enough coins" shows.
     init(
         kind: HelperKind,
@@ -71,7 +83,7 @@ struct HelperSheet: View {
         onClose: @escaping () -> Void
     ) {
         self.kind = kind
-        self.price = price ?? kind.defaultPrice
+        self.price = price ?? kind.price(rules: EconomyRules())
         self.canAfford = canAfford
         self.adAvailable = adAvailable
         self.onWatchAd = onWatchAd
@@ -110,8 +122,10 @@ struct HelperSheet: View {
                 if !canAfford {
                     // shop.poor
                     Text("Not enough coins")
-                        .font(RH.font(15, .bold))
+                        .font(RH.sheetFont(15, .bold))
                         .foregroundStyle(RH.inkSoft)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .padding(.top, 8)
                 }
             }

@@ -22,6 +22,7 @@ test06Modes 06-modes.mp4
 test07AllMenus 07-all-menus.mp4
 test08Stress 08-stress.mp4
 test09AdsLog1to20 09-ads-log-levels-1-to-20.mp4
+test10ResultButtons 10-result-buttons-b003.mp4
 "
 TEST_TARGET="RowhouseUITests"
 TEST_CLASS="ReviewTests"
@@ -284,6 +285,8 @@ else
     step_end
   done
   grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" "$UITESTS_LOG" | sort -u > "$LOGS/uitests-summary.txt" || true
+  # R02: the B-003 tries, B-005 consent order and B-027 Daily tab lines, for RETEST.md.
+  grep -E "\[UITEST\] B-003 try|B-003 summary|B-005:|B-027:" "$UITESTS_LOG" > "$LOGS/r02-checks.txt" || true
   # The loop above runs in a subshell: check its results here.
   [ -s "$LOGS/uitest-failures.txt" ] && fail "UI tests failed: $(tr '\n' ' ' < "$LOGS/uitest-failures.txt")"
   for PAIR in $(echo "$TESTS" | awk 'NF==2{print $1":"$2}'); do

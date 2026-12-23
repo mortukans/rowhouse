@@ -955,7 +955,7 @@ struct StatBox: View {
     var body: some View {
         VStack(spacing: -2) {
             Text(label)
-                .font(RH.font(17, .bold))
+                .font(RH.sheetFont(17, .bold))
                 .foregroundStyle(RH.inkSoft)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

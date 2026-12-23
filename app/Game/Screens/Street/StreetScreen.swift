@@ -23,7 +23,8 @@ struct StreetModel: Equatable {
     var isFinished: Bool { return currentLevel > RowhouseStreet.plotCount }
 
     /// Daily gift: 50 coins, 100 with the pass (ui.js COINS.gift / passGift). The ad doubles it.
-    var giftAmount: Int { return hasPass ? 100 : 50 }
+    /// The shell sets it from DailyGiftSheet.coins, the same function the payment uses (R01 B-054).
+    var giftAmount: Int = 50
 }
 
 /// 05_street: the home street. Values in, closures out.
@@ -39,6 +40,8 @@ struct StreetScreen: View {
     let onPass: () -> Void
     let onGiftTake: () -> Void
     let onGiftWatchAd: () -> Void
+    /// The shell's Settings sheet is open: its own sign takes the place of the street sign (R01 B-036, 375 x 667).
+    let hidesStreetSign: Bool
 
     @State private var worldInView: Int
     @State private var cardLevel: Int? = nil
@@ -54,8 +57,10 @@ struct StreetScreen: View {
          onShop: @escaping () -> Void,
          onPass: @escaping () -> Void,
          onGiftTake: @escaping () -> Void,
-         onGiftWatchAd: @escaping () -> Void) {
+         onGiftWatchAd: @escaping () -> Void,
+         hidesStreetSign: Bool = false) {
         self.model = model
+        self.hidesStreetSign = hidesStreetSign
         self._tab = tab
         self.cardFor = cardFor
         self.onPlayLevel = onPlayLevel
@@ -163,6 +168,8 @@ struct StreetScreen: View {
                 topBar
                 streetName
                     .padding(.top, 56)
+                    .opacity(hidesStreetSign ? 0 : 1)
+                    .accessibilityHidden(hidesStreetSign)
                 HStack {
                     Spacer()
                     sideColumn

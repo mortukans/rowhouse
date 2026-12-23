@@ -18,6 +18,17 @@ struct DailyGiftSheet: View {
         self.onClose = onClose
     }
 
+    /// Today's plain gift, the one number both this sheet and the payment use (R01 B-054).
+    /// `nextGiftCoins` is `Economy.nextGiftCoins` read BEFORE `claimDailyGift()` (claiming moves to the next day's entry);
+    /// with the pass the gift is at least `rules.passDailyCoins`.
+    /// Today's values: 50, or 100 with the pass — as before.
+    static func coins(nextGiftCoins: Int, rules: EconomyRules, hasPass: Bool) -> Int {
+        if hasPass {
+            return max(nextGiftCoins, rules.passDailyCoins)
+        }
+        return nextGiftCoins
+    }
+
     var body: some View {
         // gift.title
         Sheet(title: "Daily gift", signColor: .green, onClose: onClose) {

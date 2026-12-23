@@ -51,6 +51,8 @@ final class RowhouseBoardModel: ObservableObject {
     @Published private(set) var bumps: [String: Int] = [:]
     /// What VoiceOver reads and the places it offers. Filled only while VoiceOver runs.
     @Published private(set) var access = BoardAccessInfo()
+    /// While the crane is out and VoiceOver runs: "Lift the patch at row R, column C" actions (R01 B-051).
+    @Published private(set) var craneSpots: [BoardCraneSpot] = []
     /// The three tray slots in the SpriteView's own coordinates, for the VoiceOver elements.
     @Published private(set) var slotFrames: [CGRect] = []
     /// Goes up when the shell added a helper (ad or coins), so the helper bar redraws its counts.
@@ -196,7 +198,10 @@ final class RowhouseBoardModel: ObservableObject {
 
     private func giveStartHelpers() {
         guard !progress.gotStartHelpers else { return }
-        for (name, count) in RowhouseRules.startHelpers { services?.economy.addBooster(name, count: count) }
+        for (name, count) in RowhouseRules.startHelpers {
+            services?.economy.addBooster(name, count: count)
+            services?.analytics.log(.custom(name: "helper_got", params: ["kind": name, "source": "start", "count": "\(count)"]))
+        }
         progress.gotStartHelpers = true
     }
 
@@ -322,6 +327,7 @@ final class RowhouseBoardModel: ObservableObject {
         score = state.score
         isNight = state.night != 0
         isCraneOn = scene?.isPickingForCrane ?? false
+        refreshCraneSpots(state)
         let isTight = state.tight != 0 || RowhouseEngine.fill(of: state) > 0.7
         if mood != "happy" { mood = isTight ? "worried" : "idle" }
         boardDescription = BoardAccessText.summary(state)
@@ -361,6 +367,16 @@ final class RowhouseBoardModel: ObservableObject {
         if UIAccessibility.isVoiceOverRunning {
             UIAccessibility.post(notification: .announcement, argument: BoardAccessText.moved(events))
         }
+        // R01 B-053: once per Street Party move and once per nightfall, from the engine's events of this move.
+        // Onboarding practice boards use RowhouseBoardScene without this model, so they never log these.
+        if !events.parties.isEmpty {
+            services?.analytics.log(.custom(name: "street_party", params: [
+                "mode": session.mode.rawValue, "level": String(session.level), "count": String(events.parties.count)]))
+        }
+        if events.nightStart != 0 {
+            services?.analytics.log(.custom(name: "night", params: [
+                "mode": session.mode.rawValue, "level": String(session.level)]))
+        }
         guard !events.cleared.isEmpty || !events.melted.isEmpty else { return }
         if !events.parties.isEmpty {
             services?.economy.addCoins(RowhouseRules.coinsPerParty * events.parties.count, source: "street_party")
@@ -394,6 +410,9 @@ final class RowhouseBoardModel: ObservableObject {
             copy.attempts[session.level] = 0
         }
         progress = copy
+        // The lost board (B-002/B-010) is on disk at once, not after the 0.5 s write: a kill right after the
+        // losing drop must not bring back the board from one move earlier.
+        _ = services?.save.flush()
         if state.over == 2 {
             session.reportWin(stars: RowhouseEngine.stars(level, state), score: state.score)
         } else {
@@ -467,6 +486,7 @@ final class RowhouseBoardModel: ObservableObject {
         guard let scene = scene else { return }
         scene.isPickingForCrane.toggle()
         isCraneOn = scene.isPickingForCrane
+        refreshCraneSpots(scene.state)
         if isCraneOn { showToast("Tap a house. The crane lifts away the 3 by 3 patch around it.") } // boost.craneOn
     }
 
@@ -474,7 +494,28 @@ final class RowhouseBoardModel: ObservableObject {
 
     private func craneUsed() {
         isCraneOn = false
+        craneSpots = []
         onCraneSpent?()
+        if UIAccessibility.isVoiceOverRunning, let scene = scene {
+            UIAccessibility.post(notification: .announcement, argument: BoardAccessText.lifted(scene.lastCraneLift))
+        }
+    }
+
+    /// The crane actions exist only while the crane waits for a house and VoiceOver runs.
+    private func refreshCraneSpots(_ state: RowhouseState) {
+        let isPicking: Bool = scene?.isPickingForCrane ?? false
+        let spots: [BoardCraneSpot] = isPicking && state.over == 0 && UIAccessibility.isVoiceOverRunning
+            ? BoardAccessText.craneSpots(state) : []
+        if spots != craneSpots { craneSpots = spots }
+    }
+
+    /// A VoiceOver crane action: the same useCrane(at:) path as a tap on the house.
+    func lift(_ spot: BoardCraneSpot) {
+        guard let scene = scene else { return }
+        if !scene.craneFromAccess(at: spot.index) {
+            UIAccessibility.post(notification: .announcement, argument: "No house there")
+            refreshCraneSpots(scene.state)
+        }
     }
 
     // MARK: Flights
@@ -622,6 +663,7 @@ final class RowhouseBoardModel: ObservableObject {
     func voiceOverChanged() {
         guard let state = scene?.state else { return }
         refreshAccess(state)
+        refreshCraneSpots(state)
     }
 
     /// A VoiceOver custom action.
