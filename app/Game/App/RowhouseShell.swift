@@ -530,7 +530,7 @@ struct RowhouseShell: View {
     private func watchGiftAd() {
         guard !isBusy else { return }
         isBusy = true
-        Task {
+        Task { @MainActor in
             let outcome = await services.watchRewarded(.dailyGiftDouble)
             isBusy = false
             switch outcome {
@@ -609,14 +609,14 @@ struct RowhouseShell: View {
         )
         .onAppear {
             if store.products.isEmpty {
-                Task { await store.loadProducts() }
+                Task { @MainActor in await store.loadProducts() }
             }
         }
     }
 
     private func buy(_ kind: ProductKind) {
         guard !store.isPurchasing else { return }
-        Task {
+        Task { @MainActor in
             switch await store.buy(kind) {
             case .success:
                 show(RHText.string(kind.isCoinPack ? "toast.thanksCoins" : "toast.thanksAds"))
@@ -633,7 +633,7 @@ struct RowhouseShell: View {
     private func watchFreeCoins() {
         guard !isBusy else { return }
         isBusy = true
-        Task {
+        Task { @MainActor in
             let outcome = await services.watchRewarded(.freeCoins)
             isBusy = false
             switch outcome {
@@ -682,7 +682,7 @@ struct RowhouseShell: View {
     private func trySkin(_ skin: RHSkin) {
         guard !isBusy else { return }
         isBusy = true
-        Task {
+        Task { @MainActor in
             let outcome = await services.watchRewarded(.skinTryOut)
             isBusy = false
             switch outcome {
@@ -704,7 +704,7 @@ struct RowhouseShell: View {
     private func openPass(from place: String) {
         services.analytics.log(.paywallShown(from: place))
         if store.products.isEmpty {
-            Task { await store.loadProducts() }
+            Task { @MainActor in await store.loadProducts() }
         }
         showsPass = true
     }
@@ -733,7 +733,7 @@ struct RowhouseShell: View {
                 trialDays: passTrialDays,
                 savePercent: passSavePercent,
                 pricesLoaded: store.products[.passYearly] != nil && store.products[.passMonthly] != nil,
-                onRetryPrices: { Task { await store.loadProducts() } },
+                onRetryPrices: { Task { @MainActor in await store.loadProducts() } },
                 economyRules: services.config.values.economy
             )
             RowhouseToastLayer(text: note)
@@ -771,7 +771,7 @@ struct RowhouseShell: View {
     private func subscribe(_ plan: RHPassPlan) {
         guard !store.isPass, !store.isPurchasing else { return }
         let kind: ProductKind = plan == .yearly ? .passYearly : .passMonthly
-        Task {
+        Task { @MainActor in
             switch await store.buy(kind) {
             case .success:
                 showsPass = false
@@ -789,7 +789,7 @@ struct RowhouseShell: View {
     private func restore() {
         guard !isRestoring else { return }
         isRestoring = true
-        Task {
+        Task { @MainActor in
             let found = await store.restore()
             isRestoring = false
             guard found else {
@@ -840,7 +840,7 @@ struct RowhouseShell: View {
         guard consent.needsPrivacyRow else { return nil }
         let manager: ConsentManager = services.consent
         return {
-            Task { await manager.showPrivacyOptions() }
+            Task { @MainActor in await manager.showPrivacyOptions() }
         }
     }
 
@@ -894,7 +894,7 @@ struct RowhouseShell: View {
                     services.notifications.turnOff()
                     return
                 }
-                Task {
+                Task { @MainActor in
                     let granted = await services.notifications.turnOn()
                     if !granted { show(RHText.string("toast.notifyOff")) }
                 }
@@ -930,7 +930,7 @@ struct RowhouseShell: View {
         UIAccessibility.post(notification: .announcement, argument: text)
         noteToken += 1
         let token = noteToken
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_200_000_000)
             if token == noteToken { note = nil }
         }

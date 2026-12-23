@@ -51,7 +51,7 @@ final class OnboardingModel: ObservableObject {
         guard hintLoop == nil else { return }
         // The ghost of the right drop pulses on the board, as `G.hint` in the prototype. It goes on every touch
         // (the scene clears it) and comes back while the piece rests in the tray.
-        hintLoop = Task { [weak self] in
+        hintLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard self != nil else { return }
                 self?.ensureHint()
@@ -137,7 +137,7 @@ final class OnboardingModel: ObservableObject {
         scene.isUserInteractionEnabled = false
         let again: Int = step
         flow?.cancel()
-        flow = Task { [weak self] in
+        flow = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled else { return }
             self?.go(to: again)
@@ -150,7 +150,7 @@ final class OnboardingModel: ObservableObject {
         let wait: Double = state.parties > 0 ? 1.5 : 0.7
         let current: Int = step
         flow?.cancel()
-        flow = Task { [weak self] in
+        flow = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard !Task.isCancelled, let self = self else { return }
             if current < OnboardingBoards.stepCount {
@@ -164,7 +164,7 @@ final class OnboardingModel: ObservableObject {
     private func showParty() {
         isPartyShown = true
         signTask?.cancel()
-        signTask = Task { [weak self] in
+        signTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_100_000_000)
             guard !Task.isCancelled else { return }
             self?.isPartyShown = false

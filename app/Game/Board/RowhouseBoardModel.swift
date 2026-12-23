@@ -146,7 +146,7 @@ final class RowhouseBoardModel: ObservableObject {
             show(level, state: saved)
             if saved.over == 1 {
                 // R01 B-002, B-010: left at "No room left". The same board and the same offer come back.
-                Task { [weak self] in
+                Task { @MainActor [weak self] in
                     // One moment later: the play screen clears its numbers when it appears.
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     guard let self = self, self.session.report == nil else { return }
@@ -386,7 +386,7 @@ final class RowhouseBoardModel: ObservableObject {
         }
         mood = "happy"
         moodTask?.cancel()
-        moodTask = Task { [weak self] in
+        moodTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_300_000_000)
             guard !Task.isCancelled, let self = self, let state = self.scene?.state else { return }
             self.mood = "idle"
@@ -445,7 +445,7 @@ final class RowhouseBoardModel: ObservableObject {
         let era: Int = flightEra
         // Whatever happens to the icons, no counter waits longer than this.
         holdTask?.cancel()
-        holdTask = Task { [weak self] in
+        holdTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_600_000_000)
             guard !Task.isCancelled, let self = self, self.flightEra == era else { return }
             self.inFlight.removeAll()
@@ -532,7 +532,7 @@ final class RowhouseBoardModel: ObservableObject {
             isCoin: isCoin, scatter: CGSize(width: Double.random(in: -75...75), height: Double.random(in: -45...45)))
         flights.append(flight)
         let id = flight.id
-        Task { [weak self] in
+        Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             guard let self = self, self.flightEra == era else { return }
             self.flights.removeAll { $0.id == id }
@@ -563,7 +563,7 @@ final class RowhouseBoardModel: ObservableObject {
             showSign("Street Party", "One color, five times the points", isParty: true)
             buntingTask?.cancel()
             isBunting = true
-            buntingTask = Task { [weak self] in
+            buntingTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 2_400_000_000)
                 if Task.isCancelled { return }
                 self?.isBunting = false
@@ -581,7 +581,7 @@ final class RowhouseBoardModel: ObservableObject {
         nextSign += 1
         sign = BoardSign(id: nextSign, title: title, subtitle: subtitle, isParty: isParty)
         signTask?.cancel()
-        signTask = Task { [weak self] in
+        signTask = Task { @MainActor [weak self] in
             // R01 B-024: play goes on under the sign, so "Night falls" leaves sooner.
             try? await Task.sleep(nanoseconds: isParty ? 2_100_000_000 : 1_300_000_000)
             if Task.isCancelled { return }
@@ -593,7 +593,7 @@ final class RowhouseBoardModel: ObservableObject {
         toast = text
         UIAccessibility.post(notification: .announcement, argument: text)
         toastTask?.cancel()
-        toastTask = Task { [weak self] in
+        toastTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_200_000_000)
             if Task.isCancelled { return }
             self?.toast = nil
@@ -623,7 +623,7 @@ final class RowhouseBoardModel: ObservableObject {
 
     /// More beats after the first. Strength 0 means a light tap.
     private func pattern(_ gaps: [Double], strength: CGFloat) {
-        Task { [weak self] in
+        Task { @MainActor [weak self] in
             var level = strength
             for gap in gaps {
                 try? await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))
@@ -650,7 +650,7 @@ final class RowhouseBoardModel: ObservableObject {
         access = BoardAccessText.info(state, best: [])
         guard state.over == 0 else { return }
         let current: RowhouseState = state
-        accessTask = Task { [weak self] in
+        accessTask = Task { @MainActor [weak self] in
             let plan: [RowhousePlanner.Move]? = await Task.detached(priority: .userInitiated) {
                 RowhousePlanner.plan(current, width: 14)
             }.value

@@ -121,7 +121,9 @@ struct RowhousePlayScreen<Board: View>: View {
                     RH.bg.ignoresSafeArea()
                 }
 
+                // Under the curtain the old sheet ("No room left") must not draw again when the ad closes (R01 B-020).
                 overlayLayer
+                    .opacity(showsCurtain ? 0 : 1)
                     .disabled(isBusy || isLeaving)
 
                 RowhouseToastLayer(text: note)
@@ -134,7 +136,7 @@ struct RowhousePlayScreen<Board: View>: View {
         .onDisappear(perform: end)
         .onChange(of: session.report) { _, report in
             guard let report = report else { return }
-            Task { await handle(report) }
+            Task { @MainActor in await handle(report) }
         }
         .onChange(of: director.isShowingAd) { _, isShowing in
             if isShowing && isEnding && !hasResult { showsCurtain = true }
@@ -185,7 +187,7 @@ struct RowhousePlayScreen<Board: View>: View {
         case .reminder(let info):
             ReminderOfferSheet(
                 onYes: {
-                    Task {
+                    Task { @MainActor in
                         await services.notifications.turnOn()
                         overlay = .result(info)
                     }
@@ -218,7 +220,7 @@ struct RowhousePlayScreen<Board: View>: View {
                 price: price,
                 canAfford: economy.canAfford(price),
                 adAvailable: canWatchRewarded,
-                onWatchAd: { Task { await watchHelperAd(kind) } },
+                onWatchAd: { Task { @MainActor in await watchHelperAd(kind) } },
                 onBuy: { buyHelper(kind) },
                 onClose: { closeHelper() }
             )
@@ -250,7 +252,7 @@ struct RowhousePlayScreen<Board: View>: View {
             adAvailable: canWatchReviveAd,
             onWatchAd: {
                 logResultTap("noRoom.watchAd")
-                Task { await revive() }
+                Task { @MainActor in await revive() }
             },
             onPayCoins: {
                 logResultTap("noRoom.payCoins")
@@ -258,7 +260,7 @@ struct RowhousePlayScreen<Board: View>: View {
             },
             onEndGame: {
                 logResultTap("noRoom.endGame")
-                Task { await finishFail() }
+                Task { @MainActor in await finishFail() }
             }
         )
     }
@@ -281,7 +283,7 @@ struct RowhousePlayScreen<Board: View>: View {
                 canDouble: canDouble(info.coins),
                 onDouble: {
                     logResultTap("win.double")
-                    Task { await doubleCoins(info.coins) }
+                    Task { @MainActor in await doubleCoins(info.coins) }
                 },
                 onNext: {
                     logResultTap("win.next")
@@ -303,7 +305,7 @@ struct RowhousePlayScreen<Board: View>: View {
                 },
                 onDouble: {
                     logResultTap("classic.double")
-                    Task { await doubleCoins(info.coins) }
+                    Task { @MainActor in await doubleCoins(info.coins) }
                 },
                 onStreet: {
                     logResultTap("classic.street")
@@ -455,7 +457,7 @@ struct RowhousePlayScreen<Board: View>: View {
         UIAccessibility.post(notification: .announcement, argument: text)
         noteToken += 1
         let token = noteToken
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_200_000_000)
             if token == noteToken { note = nil }
         }
@@ -490,7 +492,7 @@ struct RowhousePlayScreen<Board: View>: View {
     /// (an overlay pauses the SpriteView, so it must not come in the middle of the build animation).
     private func startPreview() {
         guard let wanted = PreviewRouter.playExtra(for: session) else { return }
-        Task {
+        Task { @MainActor in
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
@@ -591,7 +593,7 @@ struct RowhousePlayScreen<Board: View>: View {
         guard session.mode == .journey, RowhouseTwists.levels.contains(session.level),
               let key = RowhouseLevelBook.level(session.level)?.twist, key != "lines",
               !progress.seenTwists.contains(key) else { return }
-        Task {
+        Task { @MainActor in
             // The prototype lets the board appear first.
             try? await Task.sleep(nanoseconds: 500_000_000)
             if overlay == .none, session.report == nil {
