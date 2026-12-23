@@ -878,7 +878,7 @@ struct RHToggle: View {
         } label: {
             HStack(spacing: 12) {
                 Text(title)
-                    .font(RH.font(18, .bold))
+                    .font(RH.sheetFont(18, .bold))
                     .foregroundStyle(RH.ink)
                     .multilineTextAlignment(.leading)
                     .layoutPriority(1)

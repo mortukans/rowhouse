@@ -134,7 +134,7 @@ struct WinScreen: View {
 
             resultCard
                 .padding(.horizontal, 14)
-                .padding(.bottom, 10)
+                .padding(.bottom, 10 + PlayTopGap.extra)
                 .offset(y: cardShown ? 0 : 60)
                 .opacity(cardShown ? 1 : 0)
                 .zIndex(3)

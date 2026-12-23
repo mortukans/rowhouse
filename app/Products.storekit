@@ -87,7 +87,7 @@
           },
           "localizations": [
             {
-              "description": "No ads, 3 hints, 100 coins a day",
+              "description": "No forced ads, 3 hints, 100 coins a day",
               "displayName": "No-Ads Pass Yearly",
               "locale": "en_US"
             }
@@ -108,7 +108,7 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "No ads, 3 hints, 100 coins a day",
+              "description": "No forced ads, 3 hints, 100 coins a day",
               "displayName": "No-Ads Pass Monthly",
               "locale": "en_US"
             }

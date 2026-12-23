@@ -12,6 +12,11 @@ final class ConsentManager: ObservableObject {
     /// When true, Settings must show a "Privacy choices" row that calls showPrivacyOptions().
     @Published private(set) var needsPrivacyRow = false
 
+    /// R01 B-006: true while the consent questions still wait. A rewarded button may be shown then: the tap asks
+    /// the questions first, then the ad loads. False again once they were asked in this session.
+    @Published private(set) var canAskFirst: Bool
+
+    private var lastInfoFailure: Date?
     private let analytics: AnalyticsLogging
     private let startAds: () -> Void
     private var isRunning = false
@@ -23,6 +28,7 @@ final class ConsentManager: ObservableObject {
     init(analytics: AnalyticsLogging, isEnabled: Bool, startAds: @escaping () -> Void) {
         self.analytics = analytics
         isFinished = !isEnabled
+        canAskFirst = isEnabled
         self.startAds = startAds
     }
 
@@ -37,6 +43,7 @@ final class ConsentManager: ObservableObject {
         let askedBefore = UserDefaults.standard.bool(forKey: finishedKey)
         if ConsentInformation.shared.canRequestAds, !formIsWaiting, askedBefore {
             isFinished = true
+            canAskFirst = false
             startAds()
         }
     }
@@ -45,12 +52,17 @@ final class ConsentManager: ObservableObject {
     func runFlowIfNeeded() async {
         guard !isRunning, !isFinished else { return }
         isRunning = true
-        defer { isRunning = false }
+        defer {
+            isRunning = false
+            canAskFirst = false
+        }
 
-        if !didUpdateInfo {
+        // Offline: do not let the player wait again at every level. Two minutes later it is tried again.
+        let failedJustNow = lastInfoFailure.map { Date().timeIntervalSince($0) < 120 } ?? false
+        if !didUpdateInfo, !failedJustNow {
             await updateInfo()
         }
-        if let presenter = TopViewController.find() {
+        if didUpdateInfo, let presenter = TopViewController.find() {
             do {
                 try await ConsentForm.loadAndPresentIfRequired(from: presenter)
             } catch {
@@ -94,12 +106,20 @@ final class ConsentManager: ObservableObject {
         // debug.testDeviceIdentifiers = ["YOUR-DEVICE-ID"]
         // parameters.debugSettings = debug
         #endif
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            ConsentInformation.shared.requestConsentInfoUpdate(with: parameters) { _ in
-                continuation.resume()
+        // R01-09: only a real answer counts. Offline at launch: ask again when the flow runs.
+        // Never more than 5 seconds: the player may be waiting on "Next".
+        didUpdateInfo = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let answer = OneAnswer(continuation)
+            ConsentInformation.shared.requestConsentInfoUpdate(with: parameters) { error in
+                let isGood = error == nil
+                Task { @MainActor in answer.give(isGood) }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                answer.give(false)
             }
         }
-        didUpdateInfo = true
+        lastInfoFailure = didUpdateInfo ? nil : Date()
         refreshPrivacyRow()
     }
 
@@ -133,5 +153,20 @@ final class ConsentManager: ObservableObject {
         case .notDetermined: return "not_determined"
         @unknown default: return "unknown"
         }
+    }
+}
+
+/// Hands a continuation its answer once; a second answer is dropped.
+@MainActor
+private final class OneAnswer {
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) {
+        self.continuation = continuation
+    }
+
+    func give(_ value: Bool) {
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }

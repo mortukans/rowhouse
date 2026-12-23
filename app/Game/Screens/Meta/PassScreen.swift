@@ -30,6 +30,7 @@ struct PassScreen: View {
     let savePercent: Int?
     /// False while StoreKit products are missing: no subscribing, one short line instead of the fine print.
     let pricesLoaded: Bool
+    let onRetryPrices: () -> Void
 
     init(
         yearlyPrice: String,
@@ -46,7 +47,8 @@ struct PassScreen: View {
         onClose: @escaping () -> Void,
         trialDays: Int? = 7,
         savePercent: Int? = 58,
-        pricesLoaded: Bool = true
+        pricesLoaded: Bool = true,
+        onRetryPrices: @escaping () -> Void = {}
     ) {
         self.yearlyPrice = yearlyPrice
         self.monthlyPrice = monthlyPrice
@@ -63,6 +65,7 @@ struct PassScreen: View {
         self.trialDays = trialDays
         self.savePercent = savePercent
         self.pricesLoaded = pricesLoaded
+        self.onRetryPrices = onRetryPrices
     }
 
     // MARK: Words (strings.en.json "pass", prices filled in from the inputs)
@@ -101,7 +104,7 @@ struct PassScreen: View {
     private var finePrint: String {
         if !pricesLoaded {
             // Not in strings.en.json: wording given by the product owner for missing StoreKit products.
-            return "Prices could not load. Try again later."
+            return "Prices could not load. Check your connection."
         }
         switch plan {
         case .yearly:
@@ -141,7 +144,7 @@ struct PassScreen: View {
             RHRoundButton(icon: "ic_close", fallback: "xmark", size: 46, square: true, action: onClose)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("close")
-                .padding(.top, 4)
+                .padding(.top, 4 + PlayTopGap.extra)
                 .padding(.trailing, 14)
         }
     }
@@ -152,7 +155,8 @@ struct PassScreen: View {
                 .padding(.top, compact ? 2 : 8)
 
             MetaSign("No-Ads Pass", large: true) // pass.title
-                .padding(.top, compact ? -10 : -14)
+                // The mayor stands on the sign, not behind it (R01 B-033).
+                .padding(.top, compact ? -4 : 0)
             Text("Quiet evenings in town") // pass.sub
                 .font(RH.font(compact ? 17 : 19, .bold))
                 .foregroundColor(.white)
@@ -204,6 +208,10 @@ struct PassScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, compact ? 6 : 8)
                 .padding(.horizontal, 2)
+
+            if !pricesLoaded {
+                linkButton("Try again", action: onRetryPrices)
+            }
 
             HStack(spacing: 6) {
                 linkButton("Restore", action: onRestore) // pass.restore

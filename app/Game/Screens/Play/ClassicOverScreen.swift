@@ -49,7 +49,7 @@ struct ClassicOverScreen: View {
         // over.best (green) / over.title (blue)
         Sheet(title: isNewBest ? "New best score" : "Good night, town", signColor: isNewBest ? .green : .blue, onClose: nil) {
             VStack(spacing: 0) {
-                MayorView(isNewBest ? .happy : .sleepy, size: 128)
+                MayorView(isNewBest ? .happy : .sleepy, size: 104)
                     .playPopIn(delay: 0.08)
 
                 Text(PlayNumber.grouped(shownScore))
@@ -66,11 +66,13 @@ struct ClassicOverScreen: View {
                     .font(RH.font(17, .bold))
                     .foregroundStyle(RH.inkSoft)
 
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     // over.lines
                     StatBox("Lines lit", value: "\(linesLit)", icon: nil)
                     // over.parties
-                    StatBox("Street Parties", value: "\(streetParties)", icon: nil)
+                    StatBox("Parties", value: "\(streetParties)", icon: nil)
+                    // What the game paid, also without an ad (R01 B-056).
+                    StatBox("Coins", value: "\(bonusCoins)", icon: "coin")
                 }
                 .padding(.top, 16)
 

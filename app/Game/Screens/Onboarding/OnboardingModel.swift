@@ -88,8 +88,9 @@ final class OnboardingModel: ObservableObject {
         guard let services = services else { return }
         let progress: RowhouseProgress = services.save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
         scene.liftsHigh = progress.liftsHigh
-        let skin: String = services.save.data.selectedSkin
-        scene.skin = skin.isEmpty ? "candle" : skin
+        // A pass light falls back to Candle when the pass has ended (R01 B-046).
+        let chosen: RHSkin = RHSkin(rawValue: services.save.data.selectedSkin) ?? .candle
+        scene.skin = chosen.isPassOnly && !services.store.isPass ? RHSkin.candle.rawValue : chosen.rawValue
     }
 
     private func wire(_ scene: RowhouseBoardScene) {

@@ -40,7 +40,7 @@ struct ReviveSheet: View {
         // fail.title
         Sheet(title: "No room left", signColor: .red, onClose: nil) {
             VStack(spacing: 0) {
-                MayorView(.worried, size: 124)
+                MayorView(.worried, size: 100)
                     .playPopIn(delay: 0.08)
 
                 // fail.text

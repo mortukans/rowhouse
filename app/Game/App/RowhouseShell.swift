@@ -27,6 +27,9 @@ struct RowhouseShell: View {
     @State private var isBusy = false
     @State private var note: String?
     @State private var noteToken = 0
+    @State private var isRestoring = false
+    /// Goes up at midnight, so gift, Daily dot and streak are worked out again (R01 B-052).
+    @State private var dayTick = 0
 
     private let services: GameServices
     @ObservedObject private var save: SaveStore
@@ -108,12 +111,9 @@ struct RowhouseShell: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             services.scenePhaseChanged(to: newPhase)
-            if newPhase == .active {
-                claimPassCoins()
-            }
         }
-        .onChange(of: store.isPass) { _, isPass in
-            if isPass { claimPassCoins() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            dayTick += 1
         }
         // App-open ads never come while a board (or the onboarding board) is on screen. Driven by the route,
         // not by the play screen's onAppear/onDisappear: "Next" swaps two play screens in no promised order.
@@ -124,7 +124,8 @@ struct RowhouseShell: View {
 
     /// Onboarding, "How to play", a board, or the short empty screen of "Start again".
     private var isInGameRoute: Bool {
-        if showsHowToPlay { return true }
+        // Also no app-open ad over the pass screen or the settings (R01 B-058).
+        if showsHowToPlay || showsPass || showsSettings { return true }
         switch route {
         case .onboarding, .restart, .play:
             return true
@@ -133,14 +134,12 @@ struct RowhouseShell: View {
         }
     }
 
-    /// The pass holder's daily coins (Economy pays once a day, so calling it often is safe).
-    private func claimPassCoins() {
-        _ = services.economy.claimPassGift(isPass: store.isPass)
-    }
+    // The pass holder's 100 coins a day are the daily gift itself (StreetModel.giftAmount), as in the prototype.
+    // Paying them here too gave them twice (R01 B-008).
 
     /// A rewarded button is offered only when an ad can really come.
     private var canWatchRewarded: Bool {
-        return director.isRewardedReady && services.config.values.ads.rewardedEnabled
+        return services.config.values.ads.rewardedEnabled && (director.isRewardedReady || consent.canAskFirst)
     }
 
     private var isTabsRoute: Bool {
@@ -189,7 +188,6 @@ struct RowhouseShell: View {
         case .tabs:
             tabScreen
                 .onAppear {
-                    claimPassCoins()
                     #if DEBUG
                     ReviewTools.menuScreen = tab.rawValue
                     #endif
@@ -224,6 +222,10 @@ struct RowhouseShell: View {
                     RowhouseTrySkin.current = nil
                     if session.mode == .daily {
                         tab = .daily
+                        route = .tabs
+                    } else if session.mode == .journey && session.level >= levelCount {
+                        // The last house is built: show the finished street (R01 B-014).
+                        tab = .street
                         route = .tabs
                     } else {
                         route = .play(makeSession(session.mode))
@@ -348,6 +350,7 @@ struct RowhouseShell: View {
     // MARK: Street
 
     private var tabDots: Set<RHTab> {
+        _ = dayTick
         return services.economy.isDailyDone() ? [] : [.daily]
     }
 
@@ -382,6 +385,8 @@ struct RowhouseShell: View {
         )
         // Set after init so the memberwise argument order does not matter. The gift sheet hides "Watch an ad".
         model.adAvailable = canWatchRewarded
+        model.isGiftBusy = isBusy
+        _ = dayTick
         return model
     }
 
@@ -393,7 +398,10 @@ struct RowhouseShell: View {
             cardFor: { level in levelCard(level, currentLevel: model.currentLevel) },
             onPlayLevel: { level in playLevel(level) },
             onClassic: { play(.endless) },
-            onDaily: { play(.daily) },
+            onDaily: {
+                tapFeel()
+                tab = .daily   // the month house first (R01 B-027)
+            },
             onSettings: {
                 tapFeel()
                 showsSettings = true
@@ -429,6 +437,7 @@ struct RowhouseShell: View {
     private func takeGift() {
         if payGift() > 0 {
             services.audio.play(.coin)
+            show("Come back tomorrow for the next one") // gift.tomorrow
         }
     }
 
@@ -538,7 +547,7 @@ struct RowhouseShell: View {
         guard !isBusy else { return }
         isBusy = true
         Task {
-            let outcome = await services.watchRewarded(.booster)
+            let outcome = await services.watchRewarded(.freeCoins)
             isBusy = false
             switch outcome {
             case .earned:
@@ -592,6 +601,8 @@ struct RowhouseShell: View {
             switch outcome {
             case .earned:
                 RowhouseTrySkin.current = skin.rawValue
+                // A new game, not the one left open (R01 B-059).
+                dropOpenGame(mode: GameMode.endless.rawValue)
                 route = .play(makeSession(.endless))
             case .closedEarly:
                 show("The ad was closed early, so there is no reward.")
@@ -634,7 +645,8 @@ struct RowhouseShell: View {
                 onClose: { showsPass = false },
                 trialDays: passTrialDays,
                 savePercent: passSavePercent,
-                pricesLoaded: store.products[.passYearly] != nil && store.products[.passMonthly] != nil
+                pricesLoaded: store.products[.passYearly] != nil && store.products[.passMonthly] != nil,
+                onRetryPrices: { Task { await store.loadProducts() } }
             )
             RowhouseToastLayer(text: note)
         }
@@ -675,7 +687,6 @@ struct RowhouseShell: View {
             switch await store.buy(kind) {
             case .success:
                 showsPass = false
-                claimPassCoins()
                 show("Thank you! No more forced ads.")
             case .pending:
                 show("Your purchase is waiting for approval.")
@@ -688,13 +699,16 @@ struct RowhouseShell: View {
     }
 
     private func restore() {
+        guard !isRestoring else { return }
+        isRestoring = true
         Task {
             let found = await store.restore()
+            isRestoring = false
             guard found else {
+                if store.wasRestoreCancelled { return }
                 show("No earlier purchase was found. Coins stay on the phone they were bought on.")
                 return
             }
-            claimPassCoins()
             let back: String
             if store.isPass && store.hasRemoveAds {
                 back = "Your pass and Remove Ads are back."
@@ -717,12 +731,13 @@ struct RowhouseShell: View {
             music: setting(\.musicOn),
             vibration: setting(\.hapticsOn),
             liftHigh: liftHighBinding,
+            reminder: reminderBinding,
             version: appVersion,
             onHowToPlay: {
                 showsSettings = false
                 showsHowToPlay = true
             },
-            onHelp: linkAction(supportMailURL),
+            onHelp: helpAction,
             onPrivacy: linkAction(services.appConfig.privacyURL),
             // Only where Google says a privacy-options entry point is required (EU/UK and similar).
             onAdChoices: adChoicesAction,
@@ -738,6 +753,19 @@ struct RowhouseShell: View {
         let manager: ConsentManager = services.consent
         return {
             Task { await manager.showPrivacyOptions() }
+        }
+    }
+
+    /// Opens Mail. Without a mail app the address is copied and shown (R01 B-028).
+    private var helpAction: (() -> Void)? {
+        guard let url = supportMailURL else { return nil }
+        let address: String = services.appConfig.supportEmail
+        return {
+            openURL(url) { accepted in
+                guard !accepted else { return }
+                UIPasteboard.general.string = address
+                show("Write to \(address). The address is copied.")
+            }
         }
     }
 
@@ -769,6 +797,23 @@ struct RowhouseShell: View {
         )
     }
 
+    /// R01 B-057: iOS may say no; then the switch stays off and the player reads why.
+    private var reminderBinding: Binding<Bool> {
+        return Binding(
+            get: { save.data.settings.reminderOn },
+            set: { isOn in
+                guard isOn else {
+                    services.notifications.turnOff()
+                    return
+                }
+                Task {
+                    let granted = await services.notifications.turnOn()
+                    if !granted { show("Allow notifications for Rowhouse in the iPhone Settings first.") }
+                }
+            }
+        )
+    }
+
     private var liftHighBinding: Binding<Bool> {
         return Binding(
             get: { (save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()).liftsHigh },
@@ -794,6 +839,7 @@ struct RowhouseShell: View {
 
     private func show(_ text: String) {
         note = text
+        UIAccessibility.post(notification: .announcement, argument: text)
         noteToken += 1
         let token = noteToken
         Task {

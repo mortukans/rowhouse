@@ -102,12 +102,19 @@ enum BoardText {
     static func label(_ text: String, size: CGFloat, colour: UIColor, rim: Bool) -> SKLabelNode {
         let label = SKLabelNode()
         let font: UIFont = UIFont(name: BoardText.fontName, size: size) ?? UIFont.systemFont(ofSize: size, weight: .heavy)
-        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: colour]
+        label.attributedText = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: colour])
         if rim {
-            attributes[.strokeColor] = UIColor(red: 0.227, green: 0.122, blue: 0.290, alpha: 1) // #3A1F4A
-            attributes[.strokeWidth] = NSNumber(value: -8) // negative: fill and stroke; the rim of floatText
+            // R01-03: a rim drawn on the letters themselves eats their colour. A fat dark copy goes behind them.
+            let ink = UIColor(red: 0.227, green: 0.122, blue: 0.290, alpha: 1) // #3A1F4A
+            let back = SKLabelNode()
+            back.attributedText = NSAttributedString(string: text, attributes: [
+                .font: font, .foregroundColor: ink, .strokeColor: ink, .strokeWidth: NSNumber(value: -24)
+            ])
+            back.verticalAlignmentMode = .center
+            back.horizontalAlignmentMode = .center
+            back.zPosition = -0.1
+            label.addChild(back)
         }
-        label.attributedText = NSAttributedString(string: text, attributes: attributes)
         label.verticalAlignmentMode = .center
         label.horizontalAlignmentMode = .center
         return label

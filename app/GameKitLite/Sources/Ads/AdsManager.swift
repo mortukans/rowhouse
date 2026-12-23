@@ -15,6 +15,7 @@ enum RewardedPlacement: String {
     case doubleCoins = "double_coins"
     case dailyGiftDouble = "daily_gift_x2"
     case skinTryOut = "skin_try_out"
+    case freeCoins = "free_coins"
 }
 
 enum RewardedOutcome {
@@ -38,6 +39,8 @@ protocol AdsManaging: AnyObject {
     func start()
     /// False after a purchase of the pass or Remove Ads: forced ads are dropped and no longer loaded.
     func setForcedAdsAllowed(_ allowed: Bool)
+    /// Drops ads that got too old while the app was away and loads new ones.
+    func refreshExpired()
 
     func isReady(_ kind: FullScreenAdKind) -> Bool
     /// Returns after the ad is closed. False means nothing was shown.
@@ -48,4 +51,8 @@ protocol AdsManaging: AnyObject {
     /// Known before the ad loads, so the layout can keep the space free.
     func bannerHeight(forWidth width: CGFloat) -> CGFloat
     func makeBanner(width: CGFloat) -> AnyView
+}
+
+extension AdsManaging {
+    func refreshExpired() {}
 }

@@ -124,7 +124,7 @@ final class AdDirector: ObservableObject {
             #endif
             return .notAvailable
         }
-        await waitForRewardedAd(seconds: 3)
+        await waitForRewardedAd(seconds: 5)
         let outcome = await ads.showRewarded()
         #if DEBUG
         switch outcome {

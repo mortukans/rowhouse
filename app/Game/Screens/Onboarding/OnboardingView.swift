@@ -102,7 +102,8 @@ struct OnboardingView: View {
                     }
                     .frame(width: 76)
                 }
-                .transition(.opacity)
+                // Gone at once, so "Open my town" never fades in under it (R01 B-025).
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.62), value: model.isFinished)

@@ -3,6 +3,17 @@ import UIKit
 
 // The SwiftUI parts around the board: top bar (07_play_cobble.png, 16_classic.png), helper bar, bunting, flying icons.
 
+/// Phones without a notch have no safe area at the top once the status bar is hidden. The tags on the goal card
+/// reach 7 points above the bar, so everything at the top moves down a little there (R01 B-012, B-033).
+@MainActor
+enum PlayTopGap {
+    static var extra: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let top: CGFloat = scenes.flatMap { $0.windows }.map { $0.safeAreaInsets.top }.max() ?? 0
+        return top < 20 ? 10 : 0
+    }
+}
+
 // MARK: - Top bar
 
 /// Empty 56 points for the shell's pause button, the cream card with the level sign, stars and goals
@@ -93,22 +104,31 @@ struct BoardTopBar: View {
 
     // MARK: Journey and Daily
 
+    /// Three goals with large text on a narrow phone: tighter until they fit (R01 B-016).
     private var goalsContent: some View {
-        HStack(spacing: 18) {
-            ForEach(Array(model.goals.enumerated()), id: \.offset) { _, goal in
-                goalView(goal)
-            }
+        ViewThatFits(in: .horizontal) {
+            goalsRow(spacing: 18, icon: 34, number: 30 * big)
+            goalsRow(spacing: 10, icon: 30, number: 30)
+            goalsRow(spacing: 6, icon: 26, number: 24)
         }
         .padding(.top, 12)
     }
 
-    private func goalView(_ goal: RowhouseGoal) -> some View {
+    private func goalsRow(spacing: CGFloat, icon: CGFloat, number: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(Array(model.goals.enumerated()), id: \.offset) { _, goal in
+                goalView(goal, icon: icon, number: number)
+            }
+        }
+    }
+
+    private func goalView(_ goal: RowhouseGoal, icon: CGFloat, number: CGFloat) -> some View {
         let left: Int = model.left(goal)
         let key: String = RowhouseBoardModel.goalKey(goal)
         let spoken: String = goalName(goal) + (left > 0 ? ", \(left) to go" : ", done")
         return HStack(spacing: 5) {
             goalIcon(goal)
-                .frame(width: 34, height: 34)
+                .frame(width: icon, height: icon)
                 .onGeometryChange(for: CGRect.self) { (proxy: GeometryProxy) -> CGRect in
                     proxy.frame(in: .named(BoardSpace.name))
                 } action: { (rect: CGRect) in
@@ -116,11 +136,11 @@ struct BoardTopBar: View {
                 }
             if left > 0 {
                 Text("\(left)")
-                    .font(RH.font(30 * big, .heavy))
+                    .font(RH.font(number, .heavy))
                     .foregroundStyle(RH.ink)
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize()
             } else {
                 RHIcon("ic_done", fallback: "checkmark.circle.fill")
                     .foregroundStyle(RH.success)

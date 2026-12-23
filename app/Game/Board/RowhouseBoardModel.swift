@@ -76,6 +76,7 @@ final class RowhouseBoardModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var buntingTask: Task<Void, Never>?
     private var accessTask: Task<Void, Never>?
+    private var holdTask: Task<Void, Never>?
     /// The attempt this journey board was dealt with, and whether it has been counted in RowhouseProgress.attempts.
     private var attempt = 0
     private var isAttemptCounted = true
@@ -85,6 +86,10 @@ final class RowhouseBoardModel: ObservableObject {
     private var handledRevives = 0
     /// Goes up on undo, so flights started before it do not touch the counters when they land.
     private var flightEra = 0
+    /// The board as it was dealt. A helper used before the first drop makes it different (R01 B-043).
+    private var dealtState: RowhouseState?
+    /// Street Parties of the last move, taken back by Undo (R01 B-042).
+    private var lastParties = 0
 
     init(session: PlaySession) {
         self.session = session
@@ -106,7 +111,7 @@ final class RowhouseBoardModel: ObservableObject {
         let level: RowhouseLevel
         switch session.mode {
         case .journey:
-            guard let found = try? LevelStore<RowhouseLevel>().level(number: session.level) else {
+            guard let found = RowhouseLevelBook.level(session.level) else {
                 loadFailed = true
                 return
             }
@@ -131,7 +136,22 @@ final class RowhouseBoardModel: ObservableObject {
                 session.revive()
             }
             handledRevives = session.revives
+            if saved.pieces == 0 {
+                // Only a helper was used so far: this attempt has not been counted yet.
+                attempt = session.mode == .daily ? progress.dailyAttempts[day] ?? 0 : progress.attempts[session.level] ?? 0
+                isAttemptCounted = session.mode == .endless
+            }
             show(level, state: saved)
+            if saved.over == 1 {
+                // R01 B-002, B-010: left at "No room left". The same board and the same offer come back.
+                Task { [weak self] in
+                    // One moment later: the play screen clears its numbers when it appears.
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    guard let self = self, self.session.report == nil else { return }
+                    self.fillStats(saved)
+                    self.session.reportFail(score: saved.score)
+                }
+            }
             return
         }
         // A new game uses the next attempt, so a retry (after a loss, or Start again from pause, which drops the
@@ -143,7 +163,9 @@ final class RowhouseBoardModel: ObservableObject {
         }
         isAttemptCounted = session.mode == .endless
         handledRevives = session.revives
-        show(level, state: RowhouseEngine.newGame(level, attempt: attempt))
+        let fresh = RowhouseEngine.newGame(level, attempt: attempt)
+        dealtState = fresh
+        show(level, state: fresh)
     }
 
     /// At most once per session (isAttemptCounted), and never below what is already stored.
@@ -181,17 +203,19 @@ final class RowhouseBoardModel: ObservableObject {
     /// The game left in the middle, if it is the one being opened now.
     private func savedState() -> RowhouseState? {
         guard let open = progress.openGames[session.mode.rawValue], open.level == session.level,
-              open.day == day, open.state.over == 0, open.state.pieces > 0 else { return nil }
+              open.day == day,
+              open.state.over == 0 || (open.state.over == 1 && open.state.revived == 0) else { return nil }
         return open.state
     }
 
     /// Called when the app leaves the front, when the board pauses and when the screen closes.
-    /// A game that has not started yet or is over leaves no open game.
+    /// A game that has not started yet or is won leaves no open game. A lost game is kept by `ended` until the
+    /// player gives it up (RowhousePlayScreen.finishFail).
     func saveOpenGame() {
-        guard let state = scene?.state else { return }
+        guard let state = scene?.state, state.over != 1 else { return }
         var copy = progress
         let mode: String = session.mode.rawValue
-        if state.over == 0 && state.pieces > 0 {
+        if state.over == 0 && (state.pieces > 0 || (dealtState != nil && state != dealtState)) {
             copy.openGames[mode] = RowhouseProgress.OpenGame(
                 mode: mode, level: session.level, day: day, seed: session.seed, state: state)
         } else if copy.openGames[mode]?.level == session.level {
@@ -211,6 +235,7 @@ final class RowhouseBoardModel: ObservableObject {
         let scene = RowhouseBoardScene(level: level, state: state)
         scene.liftsHigh = progress.liftsHigh
         scene.skin = windowLight()
+        scene.reportsEndAtOnce = true
         world = level.world
         par = level.par
         isHard = level.tag == "hard" || level.tag == "landmark"
@@ -304,7 +329,8 @@ final class RowhouseBoardModel: ObservableObject {
         // ui.js hudUpdate: three stars under par[0] houses, two under par[1]; the number is houses left for this star.
         if par.count >= 2 {
             let placed = state.pieces
-            let now = placed < par[0] ? 3 : (placed < par[1] ? 2 : 1)
+            // As RowhouseEngine.stars: exactly par still counts (R01 B-022).
+            let now = placed <= par[0] ? 3 : (placed <= par[1] ? 2 : 1)
             stars = now
             starsLeft = now == 3 ? par[0] - placed : (now == 2 ? par[1] - placed : 0)
         } else {
@@ -325,7 +351,12 @@ final class RowhouseBoardModel: ObservableObject {
 
     private func moved(_ events: RowhouseEvents) {
         countAttempt()
-        if let state = scene?.state { fillStats(state) }
+        lastParties = events.parties.count
+        if let state = scene?.state {
+            fillStats(state)
+            holdCounters(state)
+        }
+        saveOpenGame()   // R01 B-019: a crash or a kill costs one move at most
         session.reportMove()
         if UIAccessibility.isVoiceOverRunning {
             UIAccessibility.post(notification: .announcement, argument: BoardAccessText.moved(events))
@@ -351,7 +382,13 @@ final class RowhouseBoardModel: ObservableObject {
         countAttempt()
         fillStats(state)
         var copy = progress
-        copy.clearOpenGame(mode: session.mode.rawValue)
+        let mode: String = session.mode.rawValue
+        if state.over == 1 && state.revived == 0 {
+            copy.openGames[mode] = RowhouseProgress.OpenGame(
+                mode: mode, level: session.level, day: day, seed: session.seed, state: state)
+        } else {
+            copy.clearOpenGame(mode: mode)
+        }
         if session.mode == .journey && state.over == 2 {
             // A win starts the count again. A loss was already counted when the game began.
             copy.attempts[session.level] = 0
@@ -371,6 +408,40 @@ final class RowhouseBoardModel: ObservableObject {
         RowhousePlayStats.linesLit = state.lines
         RowhousePlayStats.housesPlaced = state.pieces
         RowhousePlayStats.goalsLeft = state.goals
+        RowhousePlayStats.parties = state.parties
+    }
+
+    /// The counters wait for the icons. Registered with the move, not when an icon takes off: that made a counter
+    /// jump down, up and down again (R01 B-039).
+    private func holdCounters(_ state: RowhouseState) {
+        guard let old = scene?.previous else { return }
+        var held: [String: Int] = [:]
+        for goal in state.goals where goal.t == "cat" || goal.t == "lantern" || goal.t == "mail" || goal.t == "snow" {
+            let before: Int = old.goals.first { $0.t == goal.t && $0.k == goal.k }?.got ?? goal.got
+            let gained: Int = min(goal.need, goal.got) - min(goal.need, before)
+            if gained > 0 { held[goal.t] = gained }
+        }
+        guard !held.isEmpty else { return }
+        for (key, count) in held { inFlight[key, default: 0] += count }
+        let era: Int = flightEra
+        // Whatever happens to the icons, no counter waits longer than this.
+        holdTask?.cancel()
+        holdTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled, let self = self, self.flightEra == era else { return }
+            self.inFlight.removeAll()
+        }
+    }
+
+    /// Undo of a move with a Street Party: its coins and its count go back too.
+    func undoParties() {
+        guard lastParties > 0 else { return }
+        let count: Int = lastParties
+        lastParties = 0
+        _ = services?.economy.spendCoins(RowhouseRules.coinsPerParty * count, item: "undo_party")
+        var copy = progress
+        copy.parties = max(0, copy.parties - count)
+        progress = copy
     }
 
     // MARK: Helpers
@@ -412,7 +483,6 @@ final class RowhouseBoardModel: ObservableObject {
         let isCoin = goal == "coins"
         let hasGoal = goals.contains { $0.t == goal }
         let target = hasGoal ? goal : "mayor"
-        if hasGoal { inFlight[goal, default: 0] += 1 }
         let era: Int = flightEra
         nextFlight += 1
         let duration = isCoin ? 0.7 : BoardTokens.fly
@@ -471,7 +541,8 @@ final class RowhouseBoardModel: ObservableObject {
         sign = BoardSign(id: nextSign, title: title, subtitle: subtitle, isParty: isParty)
         signTask?.cancel()
         signTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_100_000_000)
+            // R01 B-024: play goes on under the sign, so "Night falls" leaves sooner.
+            try? await Task.sleep(nanoseconds: isParty ? 2_100_000_000 : 1_300_000_000)
             if Task.isCancelled { return }
             self?.sign = nil
         }
@@ -479,6 +550,7 @@ final class RowhouseBoardModel: ObservableObject {
 
     func showToast(_ text: String) {
         toast = text
+        UIAccessibility.post(notification: .announcement, argument: text)
         toastTask?.cancel()
         toastTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_200_000_000)

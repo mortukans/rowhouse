@@ -98,7 +98,7 @@ extension RowhouseBoardScene {
         let fitted: CGFloat = min(
             cell * BoardTokens.trayScaleMax, (trayFrame.height - 24) / high,
             (slotSpan - 14) / wide, 33) // about 32 points a cell in the mockups
-        let lowest: CGFloat = min(26, (trayFrame.height - 12) / high, (slotSpan - 6) / wide)
+        let lowest: CGFloat = min(26, (trayFrame.height - 22) / high, (slotSpan - 6) / wide)
         return max(fitted, lowest)
     }
 

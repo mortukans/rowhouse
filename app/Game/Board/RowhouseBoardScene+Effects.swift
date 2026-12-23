@@ -265,7 +265,9 @@ extension RowhouseBoardScene {
         if plate {
             let back = SKSpriteNode(imageNamed: "sign_red")
             back.centerRect = CGRect(x: 0.3, y: 0.3, width: 0.4, height: 0.4)
-            back.size = CGSize(width: label.frame.width + 30, height: size * 1.36)
+            // sign_red.png has a clear margin: 12 of 194 points at each side, 43 of 65 points high are the sign.
+            back.size = CGSize(width: label.frame.width + 56, height: size * 1.36 * 65 / 43)
+            back.position = CGPoint(x: 0, y: -size * 0.1)
             back.zPosition = 0
             holder.addChild(back)
         }
@@ -354,6 +356,13 @@ extension RowhouseBoardScene {
     /// slides in"), so it is not played here too.
     func finishIfOver(after delay: TimeInterval) {
         guard state.over != 0 else { return }
+        if reportsEndAtOnce {
+            // R01 B-001, B-002: a scene action stands still while the board is paused, and a win could get lost in
+            // it. The result is told now; the play screen waits for the animation before it shows anything.
+            if state.over == 1 { darken(after: delay) }
+            onEnd?(state)
+            return
+        }
         if state.over == 2 {
             run(.wait(forDuration: delay)) { [weak self] in
                 guard let self = self else { return }
@@ -361,16 +370,20 @@ extension RowhouseBoardScene {
             }
             return
         }
-        for index in 0..<64 {
-            let wait: TimeInterval = delay + Double(index >> 3) * BoardTokens.lightsOutRow + Double(index & 7) * 0.012
-            run(.wait(forDuration: wait)) { [weak self] in self?.houses[index]?.goDark() }
-        }
+        darken(after: delay)
         run(.sequence([
             .wait(forDuration: delay + 1), .run { [weak self] in
                 guard let self = self else { return }
                 self.onEnd?(self.state)
             }
         ]))
+    }
+
+    private func darken(after delay: TimeInterval) {
+        for index in 0..<64 {
+            let wait: TimeInterval = delay + Double(index >> 3) * BoardTokens.lightsOutRow + Double(index & 7) * 0.012
+            run(.wait(forDuration: wait)) { [weak self] in self?.houses[index]?.goDark() }
+        }
     }
 }
 
@@ -398,9 +411,6 @@ enum BoardWords {
 
     /// 12,430
     static func number(_ value: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = true
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        return PlayNumber.grouped(value)
     }
 }

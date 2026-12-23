@@ -9,6 +9,7 @@ struct RowhouseSettingsSheet: View {
     @Binding var music: Bool
     @Binding var vibration: Bool
     @Binding var liftHigh: Bool
+    @Binding var reminder: Bool
     /// The marketing version, "1.0" gives "Version 1.0".
     let version: String
     let onHowToPlay: () -> Void
@@ -25,6 +26,7 @@ struct RowhouseSettingsSheet: View {
         music: Binding<Bool>,
         vibration: Binding<Bool>,
         liftHigh: Binding<Bool>,
+        reminder: Binding<Bool>,
         version: String,
         onHowToPlay: @escaping () -> Void,
         onHelp: (() -> Void)?,
@@ -38,6 +40,7 @@ struct RowhouseSettingsSheet: View {
         self._music = music
         self._vibration = vibration
         self._liftHigh = liftHigh
+        self._reminder = reminder
         self.version = version
         self.onHowToPlay = onHowToPlay
         self.onHelp = onHelp
@@ -60,6 +63,8 @@ struct RowhouseSettingsSheet: View {
                 settingRow { RHToggle("Vibration", isOn: $vibration) } // set.haptics
                 RHDivider()
                 settingRow { RHToggle("Lift houses high above my finger", isOn: $liftHigh) } // set.lift
+                RHDivider()
+                settingRow { RHToggle("Daily reminder", isOn: $reminder) } // R01 B-057
                 RHDivider()
 
                 LazyVGrid(columns: columns, spacing: 12) {

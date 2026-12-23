@@ -104,6 +104,8 @@ final class RowhouseBoardScene: SKScene {
     }
 
     private var drag: ActiveDrag?
+    /// A hint is being worked out.
+    var isHintRunning = false
     /// The tray slot whose piece is in the player's hand, if any.
     var draggedSlot: Int? { return drag?.slot }
     private var lastTime: TimeInterval = 0
@@ -126,6 +128,8 @@ final class RowhouseBoardScene: SKScene {
 
     /// Set by RowhouseSceneView. The pause starts only after the board is on screen: a board that is
     /// paused before its first frames would stay empty (plain gray).
+    /// Set by the play screen's model. The practice boards of the onboarding keep the old way (after the animation).
+    var reportsEndAtOnce = false
     var wantsPause = false {
         didSet { applyPause() }
     }
@@ -134,6 +138,8 @@ final class RowhouseBoardScene: SKScene {
     var onFirstDraw: (() -> Void)?
 
     private func applyPause() {
+        // R01 B-041: a card or a pause puts the held piece back, so nothing lands behind it.
+        if wantsPause { cancelDrag() }
         let pause = wantsPause && drawnFrames >= 3
         if isPaused != pause { isPaused = pause }
     }
@@ -183,14 +189,15 @@ final class RowhouseBoardScene: SKScene {
     /// Spare height goes above the bulbs, between board and tray, and under the tray, as in the prototype.
     private func layout() {
         let scale: CGFloat = view?.contentScaleFactor ?? 3
-        let fixed: CGFloat = 24 + 16 + 4 + 84
+        // R01 B-013: 92 for the tray and 8 of air under it, so a 4 high piece and the helper badges have room.
+        let fixed: CGFloat = 24 + 16 + 4 + 92 + 8
         let fromWidth: CGFloat = (size.width - 30) / 8
         let fromHeight: CGFloat = (size.height - fixed) / 8
         cell = max(24, floor(min(fromWidth, fromHeight) * scale) / scale)
         let side: CGFloat = cell * 8
         let spare: CGFloat = max(0, size.height - fixed - side)
-        let trayHeight: CGFloat = 84 + min(44, spare * 0.6)
-        let rest: CGFloat = max(0, spare - (trayHeight - 84))
+        let trayHeight: CGFloat = 92 + min(36, spare * 0.6)
+        let rest: CGFloat = max(0, spare - (trayHeight - 92))
         bulbTop = size.height - rest * 0.45
         boardOrigin = CGPoint(x: floor((size.width - side) / 2), y: bulbTop - 24 - 8 - side)
         let trayTop: CGFloat = boardOrigin.y - 8 - 4 - rest * 0.3
@@ -776,6 +783,7 @@ final class RowhouseBoardScene: SKScene {
     func newSet() -> Bool {
         guard state.over == 0 else { return false }
         cancelDrag()
+        clearHint()
         previous = nil
         state = RowhouseEngine.van(state).state
         showTray(animated: true)

@@ -28,7 +28,9 @@ extension RowhouseBoardScene {
     /// `shown` is called once on the main thread: true when a hint is on the board (charge it then), false when not.
     func showHint(shown: @escaping (Bool) -> Void) {
         let current: RowhouseState = state
+        isHintRunning = true
         Task { @MainActor [weak self] in
+            defer { self?.isHintRunning = false }
             let plan = await Task.detached(priority: .userInitiated) { RowhousePlanner.safePlan(current) }.value
             guard let self = self, self.state == current, self.draggedSlot == nil,
                   let move = plan?.first, let piece = current.tray[move.slot] else {
@@ -48,6 +50,9 @@ extension RowhouseBoardScene {
             shown(true)
         }
     }
+
+    /// A hint is on the board or on its way: another tap must not pay for a second one (R01 B-007).
+    var hasHint: Bool { return isHintRunning || houseLayer.childNode(withName: "hint") != nil }
 
     func clearHint() {
         houseLayer.childNode(withName: "hint")?.removeFromParent()

@@ -383,8 +383,13 @@ final class AudioManager {
     private func activateSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.ambient, mode: .default, options: [])
-        try? session.setActive(true, options: [])
+        // Apple warns that this call can freeze the main thread (R01 B-037).
+        AudioManager.sessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(true, options: [])
+        }
     }
+
+    private static let sessionQueue = DispatchQueue(label: "audio.session", qos: .userInitiated)
 
     private func updateMusic() {
         guard musicBuffer != nil else { return }

@@ -150,10 +150,16 @@ final class Store: ObservableObject {
         return outcome
     }
 
+    /// True after a restore that the player stopped at Apple's sign-in: then say nothing.
+    private(set) var wasRestoreCancelled = false
+
     /// For the Restore button. Apple may ask for the password. Returns true if something was found.
     func restore() async -> Bool {
+        wasRestoreCancelled = false
         do {
             try await AppStore.sync()
+        } catch StoreKitError.userCancelled {
+            wasRestoreCancelled = true
         } catch {
             // The player closed the password window. Still check what this phone knows.
         }

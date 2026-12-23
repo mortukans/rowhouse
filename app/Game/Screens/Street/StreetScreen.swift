@@ -17,6 +17,10 @@ struct StreetModel: Equatable {
     var isNight: Bool = false
     /// False when no rewarded video is loaded; the daily gift sheet then hides its ad button.
     var adAvailable: Bool = true
+    /// The gift's ad is on its way: the sheet takes no other tap (R01 B-009).
+    var isGiftBusy: Bool = false
+    /// All 300 houses stand.
+    var isFinished: Bool { return currentLevel > RowhouseStreet.plotCount }
 
     /// Daily gift: 50 coins, 100 with the pass (ui.js COINS.gift / passGift). The ad doubles it.
     var giftAmount: Int { return hasPass ? 100 : 50 }
@@ -106,6 +110,7 @@ struct StreetScreen: View {
                                },
                                onClose: { showGift = false },
                                adAvailable: model.adAvailable)
+                    .disabled(model.isGiftBusy)
                     .transition(.opacity)
                     .zIndex(11)
             }
@@ -210,13 +215,24 @@ struct StreetScreen: View {
     private var lowButtons: some View {
         VStack(spacing: 10) {
             // home.level + home.hard
-            GlossyButton("Level \(playLevel)",
-                         color: isHard ? .red : .primary,
-                         height: .hero,
-                         icon: "ic_play",
-                         subtitle: isHard ? "Hard" : nil,
-                         badge: nil,
-                         action: { onPlayLevel(playLevel) })
+            if model.isFinished {
+                // R01 B-014: nothing new to build. Classic goes on for ever, every house can be tapped for its stars.
+                GlossyButton("Play Classic",
+                             color: .primary,
+                             height: .hero,
+                             icon: "ic_play",
+                             subtitle: "All \(RowhouseStreet.plotCount) houses are built",
+                             badge: nil,
+                             action: onClassic)
+            } else {
+                GlossyButton("Level \(playLevel)",
+                             color: isHard ? .red : .primary,
+                             height: .hero,
+                             icon: "ic_play",
+                             subtitle: isHard ? "Hard" : nil,
+                             badge: nil,
+                             action: { onPlayLevel(playLevel) })
+            }
             HStack(spacing: 12) {
                 // home.classic + home.classicSub / home.classicNew
                 StreetModeCard(title: "Classic",

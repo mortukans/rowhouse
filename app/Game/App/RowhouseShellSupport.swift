@@ -36,8 +36,11 @@ enum RowhousePlayStats {
     static var linesLit: Int = 0
     static var housesPlaced: Int = 0
     static var goalsLeft: [RowhouseGoal] = []
+    /// Of the whole game, also when it was left and opened again.
+    static var parties: Int = 0
 
     static func reset() {
+        parties = 0
         linesLit = 0
         housesPlaced = 0
         goalsLeft = []

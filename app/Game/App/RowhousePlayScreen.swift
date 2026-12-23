@@ -51,10 +51,14 @@ struct RowhousePlayScreen<Board: View>: View {
     @State private var didDouble = false
     @State private var note: String?
     @State private var noteToken = 0
-    @State private var partiesAtStart = 0
     /// Set by the first "leave" tap (Next, Play again, Try again, Back to street, Start again, Home). Later taps are
     /// ignored; the route change replaces this screen (new id), which starts with a fresh false.
     @State private var isLeaving = false
+    /// onAppear comes again when a full screen ad closes. The game begins only once (R01 B-004).
+    @State private var didBegin = false
+    /// Set while the end of a game runs. An ad that opens then leaves a plain curtain behind it (R01 B-021).
+    @State private var isEnding = false
+    @State private var showsCurtain = false
 
     private let board: (PlaySession, Bool) -> Board
     private let next: () -> Void
@@ -95,18 +99,25 @@ struct RowhousePlayScreen<Board: View>: View {
                     board(session, isBoardPaused)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     BannerSlot(level: session.journeyLevel, width: geometry.size.width, height: reserved)
+                        // R01-05: no live ad under an open sheet or a result.
+                        .opacity(overlay == .none ? 1 : 0)
+                        .allowsHitTesting(overlay == .none)
                 }
 
                 // The board's HUD leaves this 44 x 44 slot free, level with the middle of its card (top 4, 62 high).
                 RHRoundButton(icon: "ic_pause", fallback: "pause.fill", size: 44, square: true, action: pauseTapped)
                     .frame(width: 44, height: 44)
                     .padding(.leading, 12)
-                    .padding(.top, 13)
+                    .padding(.top, 13 + PlayTopGap.extra)
                     .accessibilityLabel("Pause")
                     .accessibilityIdentifier("pause")
 
+                if showsCurtain {
+                    RH.bg.ignoresSafeArea()
+                }
+
                 overlayLayer
-                    .disabled(isBusy)
+                    .disabled(isBusy || isLeaving)
 
                 RowhouseToastLayer(text: note)
             }
@@ -119,6 +130,9 @@ struct RowhousePlayScreen<Board: View>: View {
         .onChange(of: session.report) { _, report in
             guard let report = report else { return }
             Task { await handle(report) }
+        }
+        .onChange(of: director.isShowingAd) { _, isShowing in
+            if isShowing && isEnding && !hasResult { showsCurtain = true }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, overlay == .none, session.report == nil {
@@ -243,10 +257,10 @@ struct RowhousePlayScreen<Board: View>: View {
                 isHard: session.mode == .journey && RowhouseLevelBook.isHard(session.level),
                 unlock: info.unlock,
                 streetStars: session.mode == .journey ? save.data.stars : [:],
-                skin: save.data.selectedSkin.isEmpty ? "candle" : save.data.selectedSkin,
+                skin: activeSkin,
                 canDouble: canDouble(info.coins),
                 onDouble: { Task { await doubleCoins(info.coins) } },
-                onNext: { leaveOnce(next) }
+                onNext: { leaveResult(next) }
             )
         } else if session.mode == .endless {
             ClassicOverScreen(
@@ -257,13 +271,13 @@ struct RowhousePlayScreen<Board: View>: View {
                 streetParties: info.parties,
                 bonusCoins: info.coins,
                 canDouble: canDouble(info.coins),
-                onPlayAgain: { leaveOnce(next) },
+                onPlayAgain: { leaveResult(next) },
                 onDouble: { Task { await doubleCoins(info.coins) } },
-                onStreet: { leaveOnce(goHome) }
+                onStreet: { leaveResult(goHome) }
             )
         } else {
             // A retry deals new pieces on the same board (the board counts the attempt).
-            LostSheet(onTryAgain: { leaveOnce(retry) }, onHome: { leaveOnce(goHome) })
+            LostSheet(onTryAgain: { leaveResult(retry) }, onHome: { leaveResult(goHome) })
         }
     }
 
@@ -274,13 +288,37 @@ struct RowhousePlayScreen<Board: View>: View {
         action()
     }
 
+    private var hasResult: Bool {
+        if case .result = overlay { return true }
+        return false
+    }
+
+    /// From a result screen. The consent questions come here, after the player has seen the result, and not between
+    /// the last drop and the win (R01 B-005). The next level then gives the first ad time to load (B-023).
+    private func leaveResult(_ action: @escaping () -> Void) {
+        guard !isLeaving, !isBusy else { return }
+        isLeaving = true
+        Task {
+            await services.askConsentIfDue(currentLevel: session.journeyLevel)
+            action()
+        }
+    }
+
+    /// The chosen window light. A pass light falls back to Candle when the pass has ended (R01 B-046).
+    private var activeSkin: String {
+        guard let chosen = RHSkin(rawValue: save.data.selectedSkin) else { return RHSkin.candle.rawValue }
+        if chosen.isPassOnly && !services.store.isPass { return RHSkin.candle.rawValue }
+        return chosen.rawValue
+    }
+
     private func canDouble(_ coins: Int) -> Bool {
         return coins > 0 && !didDouble && canWatchRewarded
     }
 
     /// A rewarded button is only shown when an ad can really come; otherwise the sheet says so in one line.
     private var canWatchRewarded: Bool {
-        return services.config.values.ads.rewardedEnabled && director.isRewardedReady
+        return services.config.values.ads.rewardedEnabled
+            && (director.isRewardedReady || services.consent.canAskFirst)
     }
 
     private var canWatchReviveAd: Bool {
@@ -311,7 +349,7 @@ struct RowhousePlayScreen<Board: View>: View {
     /// Bottom to top, lit, in the chosen window light.
     private var houseTiles: [String] {
         let house: StreetHouse = RowhouseStreet.houseOf(max(1, houseNumber))
-        let chosen: String = save.data.selectedSkin.isEmpty ? "candle" : save.data.selectedSkin
+        let chosen: String = activeSkin
         var tiles: [String] = []
         for k in 0..<max(1, house.storeys) {
             let kind: String = RowhouseStreet.storeyKind(k, of: house.storeys)
@@ -335,6 +373,7 @@ struct RowhousePlayScreen<Board: View>: View {
 
     private func show(_ text: String) {
         note = text
+        UIAccessibility.post(notification: .announcement, argument: text)
         noteToken += 1
         let token = noteToken
         Task {
@@ -350,15 +389,16 @@ struct RowhousePlayScreen<Board: View>: View {
         // R03-10-015: no app-open ad over a board. The shell also sets this from the route (and clears it when the
         // route leaves play); not cleared in onDisappear, because "Next" may run the old onDisappear after the new onAppear.
         director.isInGame = true
+        RowhousePlayBridge.attach(owner: ObjectIdentifier(session)) { key in
+            helperEmpty(key)
+        }
+        guard !didBegin else { return }
+        didBegin = true
         session.onMove = { [weak director] in director?.notePlay() }
         director.notePlay()
         services.haptics.prepare()
         services.analytics.log(.levelStarted(mode: session.mode.rawValue, level: session.level))
         RowhousePlayStats.reset()
-        partiesAtStart = progress.parties
-        RowhousePlayBridge.attach(owner: ObjectIdentifier(session)) { key in
-            helperEmpty(key)
-        }
         scheduleTwistIfDue()
         #if DEBUG
         ReviewTools.notePlay(mode: session.mode, level: session.level)
@@ -468,7 +508,7 @@ struct RowhousePlayScreen<Board: View>: View {
 
     private func scheduleTwistIfDue() {
         guard session.mode == .journey, RowhouseTwists.levels.contains(session.level),
-              let key = RowhouseLevelBook.level(session.level)?.twist, key != "line",
+              let key = RowhouseLevelBook.level(session.level)?.twist, key != "lines",
               !progress.seenTwists.contains(key) else { return }
         Task {
             // The prototype lets the board appear first.
@@ -493,6 +533,8 @@ struct RowhousePlayScreen<Board: View>: View {
         case .won(let stars, let score):
             await finishWin(stars: stars, score: score)
         case .failed:
+            // The windows go dark first. The board has saved the lost game, so nothing is lost if iOS ends the app here.
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
             services.audio.play(.fail)
             services.haptics.mistake()
             if canRevive {
@@ -514,8 +556,10 @@ struct RowhousePlayScreen<Board: View>: View {
     }
 
     private func finishWin(stars: Int, score: Int) async {
-        services.audio.play(.win)
-        services.haptics.success()
+        isEnding = true
+        // Taken at once: an ad may come in between (R01 B-004).
+        let housesPlaced: Int = RowhousePlayStats.housesPlaced
+        let linesLit: Int = RowhousePlayStats.linesLit
         services.analytics.log(.levelWon(
             mode: session.mode.rawValue, level: session.level, stars: stars, seconds: session.secondsPlayed))
 
@@ -541,19 +585,25 @@ struct RowhousePlayScreen<Board: View>: View {
             economy.recordEndlessRun(mode: session.mode.rawValue, score: score)
         }
 
+        services.save.flush()
+
+        // The last line still lights up (0.95 s), then the win sound.
+        try? await Task.sleep(nanoseconds: 950_000_000)
+        services.audio.play(.win)
+        services.haptics.success()
         // Let the board celebrate, then the ad (if the rules allow one), then the buttons.
         try? await Task.sleep(nanoseconds: 1_200_000_000)
         let sawAd = await director.levelEnded(.levelWon, level: session.journeyLevel)
-        await services.askConsentIfDue(currentLevel: session.journeyLevel)
 
         var info = EndInfo(didWin: true, stars: stars, coins: coins, score: score, unlock: unlock)
-        info.housesPlaced = RowhousePlayStats.housesPlaced
-        info.linesLit = RowhousePlayStats.linesLit
+        info.housesPlaced = housesPlaced
+        info.linesLit = linesLit
         if session.mode == .daily, services.notifications.shouldOfferReminder() {
             overlay = .reminder(info)
         } else {
             overlay = .result(info)
         }
+        showsCurtain = false
         askForReviewIfRight(stars: stars, sawAd: sawAd)
     }
 
@@ -561,8 +611,9 @@ struct RowhousePlayScreen<Board: View>: View {
         if let resident = RHTown.residents.first(where: { $0.moveInLevel == level }) {
             return .resident(name: resident.name, portrait: resident.portrait)
         }
-        if let mark = RHTown.landmarks.first(where: { $0.builtAtLevel == level }) {
-            return .landmark(name: mark.name)
+        // One on every 10th plot, a cycle of seven (R01 B-015).
+        if level % 10 == 0, !RHTown.landmarks.isEmpty {
+            return .landmark(name: RHTown.landmarks[(level / 10 - 1) % RHTown.landmarks.count].name)
         }
         return nil
     }
@@ -570,6 +621,11 @@ struct RowhousePlayScreen<Board: View>: View {
     private func finishFail() async {
         guard case .some(.failed(let score)) = session.report, !isBusy else { return }
         isBusy = true
+        isEnding = true
+        // Given up: from here on the lost board does not come back.
+        var given = progress
+        given.clearOpenGame(mode: session.mode.rawValue)
+        save.setValue(given, key: RowhouseProgress.key)
         services.analytics.log(.levelFailed(
             mode: session.mode.rawValue, level: session.level, seconds: session.secondsPlayed))
         var info = EndInfo(didWin: false, stars: 0, coins: 0, score: score)
@@ -582,15 +638,17 @@ struct RowhousePlayScreen<Board: View>: View {
             info.coins = coins
             info.isNewBest = isBest
             info.best = max(score, save.data.bestScores[session.mode.rawValue] ?? 0)
-            info.parties = max(0, progress.parties - partiesAtStart)
+            info.parties = RowhousePlayStats.parties
         }
-        // Money rules: no forced ad for a game that was revived (by ad or by coins).
-        if session.revives == 0 {
+        services.save.flush()
+        // Money rules: no forced ad for a revived level. A Classic run is long, so its end may show one (R01 B-011);
+        // the 60 seconds after a rewarded ad still hold.
+        if session.revives == 0 || session.mode == .endless {
             await director.levelEnded(session.mode == .endless ? .endlessGameOver : .levelFailed, level: session.journeyLevel)
         }
-        await services.askConsentIfDue(currentLevel: nil)
         note = nil
         overlay = .result(info)
+        showsCurtain = false
         isBusy = false
     }
 

@@ -32,7 +32,8 @@ struct RowhouseBoardView: View {
     var body: some View {
         VStack(spacing: 0) {
             BoardTopBar(model: model, isClassic: session.mode == .endless, onTarget: setTarget)
-                .frame(height: 70)
+                .padding(.top, PlayTopGap.extra)
+                .frame(height: 70 + PlayTopGap.extra)
                 // Mittens may reach a little below the bar: drawn over the board, never cut by it.
                 .zIndex(1)
             board
@@ -235,11 +236,14 @@ struct RowhouseBoardView: View {
         case "undo":
             if scene.undo() {
                 model.clearFlights()
+                model.undoParties()
                 economy.useBooster("undo", level: level)
             } else {
                 model.showToast("Nothing to undo yet") // boost.nothing
             }
         case "hint":
+            // One hint at a time: a double tap must not pay twice (R01 B-007).
+            guard !scene.hasHint else { return }
             // Charged only once a hint is really on the board.
             let economy: Economy = self.economy
             let store: Store = self.store

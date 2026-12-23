@@ -157,7 +157,7 @@ struct RHShopScreen: View {
                 Image("crown")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 66, height: 66)
+                    .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("No-Ads Pass") // shop.pass
                         .font(RH.font(22, .heavy))
@@ -165,15 +165,15 @@ struct RHShopScreen: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Text(passActive ? "Your pass is active" : "No forced ads, daily hints and coins") // pass.active, shop.passSub
-                        .font(RH.font(15, .bold))
+                        .font(RH.font(14, .bold))
                         .foregroundColor(RH.hex("#F1E6FF"))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text("See the pass") // shop.see
-                    .font(RH.font(17, .heavy))
+                    .font(RH.font(15, .heavy))
                     .foregroundColor(RH.hex("#40220A"))
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 11)
                     .padding(.vertical, 10)
                     .background(
                         ZStack {
@@ -187,8 +187,8 @@ struct RHShopScreen: View {
                     .fixedSize()
             }
             .padding(.leading, 10)
-            .padding(.trailing, 14)
-            .padding(.vertical, 14)
+            .padding(.trailing, 12)
+            .padding(.vertical, 9)
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -280,9 +280,9 @@ struct CoinPackTile: View {
             Image(image)
                 .resizable()
                 .scaledToFit()
-                .frame(height: 70)
+                .frame(height: 60)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 10)
+                .padding(.top, 6)
             Text(MetaFormat.number(amount))
                 .font(RH.font(23, .heavy))
                 .foregroundColor(RH.ink)
@@ -356,7 +356,7 @@ struct SkinTile: View {
                         .font(RH.font(14, .bold))
                         .underline()
                         .foregroundColor(RH.hex("#1B6D45"))
-                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Watch an ad") // shop.tryAd
