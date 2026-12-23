@@ -479,7 +479,10 @@ final class ReviewTests: XCTestCase {
             sleep(1) // the sheet is seen on the video
             // Measured from just before the tap; XCTest's own wait for the app to settle after a tap is inside the
             // number, so a slow "ok" is still worth a look on the video.
-            let streetButton = app.buttons.matching(NSPredicate(format: "label MATCHES %@", streetLevelRegex)).firstMatch
+            // After B-027 a Daily ends on the Daily tab ("Play today"), not on the Street: either one means the
+            // result was left. Whether the SCREEN followed is judged on the video (R02: tree and screen differed).
+            let streetButton = app.buttons.matching(NSPredicate(format: "label MATCHES %@ OR label BEGINSWITH %@",
+                                                                streetLevelRegex, "Play today")).firstMatch
             let tapped = Date()
             tap(backButton)
             var shownAfter: TimeInterval?

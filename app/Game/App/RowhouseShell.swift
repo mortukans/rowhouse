@@ -1,4 +1,5 @@
 import StoreKit
+import UIKit
 import SwiftUI
 
 /// Rowhouse's app shell: GameKitLite's AppShell with the real screens. Same services setup, same environment
@@ -329,6 +330,24 @@ struct RowhouseShell: View {
         #if DEBUG
         let line: String = "[RESULT] shell action=\(action) route=\(routeName) isBusy=\(isBusy)"
         NSLog("%@", line)
+        // R02 B-003 diag: what UIKit has on screen 1 s after the route change.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    var chain: [String] = []
+                    var vc: UIViewController? = window.rootViewController
+                    while let current = vc {
+                        chain.append(String(describing: type(of: current)) + (current.isBeingDismissed ? "(dismissing)" : ""))
+                        vc = current.presentedViewController
+                    }
+                    NSLog("[RESULT] window %@ key=%@ hidden=%@ level=%.0f chain=%@",
+                          String(describing: type(of: window)), String(window.isKeyWindow), String(window.isHidden),
+                          Double(window.windowLevel.rawValue), chain.joined(separator: " > "))
+                }
+            }
+            NSLog("[RESULT] after 1 s route=%@", self.routeName)
+        }
         #endif
     }
 

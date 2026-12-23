@@ -345,8 +345,14 @@ struct RowhousePlayScreen<Board: View>: View {
             return
         }
         isLeaving = true
-        Task {
+        // R01 B-003 / R02 N-01: the route change must run on the main actor. After the consent await it could
+        // resume elsewhere; the tabs were then built (VoiceOver saw them) but the screen kept the old result
+        // until the next touch.
+        Task { @MainActor in
             await services.askConsentIfDue(currentLevel: session.journeyLevel)
+            #if DEBUG
+            NSLog("[RESULT] leave.main=%@", String(Thread.isMainThread))
+            #endif
             logResultTap("leave.consentDone")
             action()
         }
