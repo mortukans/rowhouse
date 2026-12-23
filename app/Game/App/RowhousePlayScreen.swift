@@ -87,6 +87,11 @@ struct RowhousePlayScreen<Board: View>: View {
 
     /// The board stops for overlays, for ads and when the app is not in front.
     private var isBoardPaused: Bool {
+        #if DEBUG
+        // -preview captures: apps started by `simctl launch` on the review Mac can stay "inactive" for SwiftUI,
+        // which froze every board after its first frames (R02 capture diag). Captures only; play is unchanged.
+        if PreviewRouter.launch != nil { return overlay != .none || director.isShowingAd }
+        #endif
         return overlay != .none || director.isShowingAd || scenePhase != .active
     }
 
@@ -478,12 +483,9 @@ struct RowhousePlayScreen<Board: View>: View {
     /// -preview -screen only (PreviewRouter): the sheet or result of the picture, once the board has built
     /// (an overlay pauses the SpriteView, so it must not come in the middle of the build animation).
     private func startPreview() {
-        let wanted = PreviewRouter.playExtra(for: session)
-        NSLog("[DIAG] begin preview wanted=%@ overlay=%@ ad=%@ phase=%@", String(describing: wanted), String(describing: overlay), String(director.isShowingAd), String(describing: scenePhase))
-        guard let wanted = wanted else { return }
+        guard let wanted = PreviewRouter.playExtra(for: session) else { return }
         Task {
             try? await Task.sleep(nanoseconds: 3_500_000_000)
-            NSLog("[DIAG] preview fire overlay=%@ leaving=%@ ad=%@ phase=%@", String(describing: overlay), String(isLeaving), String(director.isShowingAd), String(describing: scenePhase))
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
             case .pause:
