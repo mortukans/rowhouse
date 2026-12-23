@@ -21,10 +21,11 @@ test05FailAndRevive 05-fail-and-revive.mp4
 test06Modes 06-modes.mp4
 test07AllMenus 07-all-menus.mp4
 test08Stress 08-stress.mp4
+test09AdsLog1to20 09-ads-log-levels-1-to-20.mp4
 "
 TEST_TARGET="RowhouseUITests"
 TEST_CLASS="ReviewTests"
-TEST_TIME_LIMIT=900                      # seconds per UI test (xcodebuild allowance)
+TEST_TIME_LIMIT=1900                      # seconds per UI test (xcodebuild allowance)
 
 # Dedicated speed pass: "<label> <seconds> <launch arguments>" (launched with simctl, no taps).
 # Endless (Classic) needs a tap on the Street, so it is not in this list: its [PERF] lines come from test06

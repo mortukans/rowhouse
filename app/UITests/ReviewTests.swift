@@ -62,6 +62,21 @@ final class ReviewTests: XCTestCase {
         drive(seconds: 15, advance: ["No thanks"], playStreetLevel: false)
     }
 
+    // MARK: 09 ads log, levels 1 to 20 in a row, then level 2 again (logs/ads-log.txt; video kept as proof)
+
+    func test09AdsLog1to20() {
+        launch(["-uitest", "-startLevel", "1", "-autoplay", "-adlog"])
+        let nexts = drive(seconds: 1700, advance: journeyLabels + ["Try again"], nextLimit: 20)
+        log("levels won (Next taps): \(nexts)")
+        drive(seconds: 10, advance: ["No thanks"], playStreetLevel: false)
+        // Level 2 again: the level card of plot 2, opened by the DEBUG preview router on the same save.
+        log("replay level 2")
+        app.terminate()
+        launch(["-uitest", "-preview", "-screen", "levelcard", "-level", "2", "-autoplay", "-adlog"])
+        _ = tapLabel(["Play again", "Play"], timeout: 20)
+        _ = drive(seconds: 150, advance: ["Next", "Try again"], playStreetLevel: false, nextLimit: 1)
+    }
+
     // MARK: 03 new rules
 
     func test03NewRules() {
