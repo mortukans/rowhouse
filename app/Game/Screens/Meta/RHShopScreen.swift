@@ -104,7 +104,7 @@ struct RHShopScreen: View {
                                 onBuy(.coinsLarge)
                             }
                         }
-                        .padding(.top, 10)
+                        .padding(.top, 2)
 
                         if adAvailable {
                             freeCoinsRow
@@ -225,7 +225,7 @@ struct RHShopScreen: View {
             GlossyButton(removeAdsPrice ?? "…", color: .green, height: .short, icon: nil, subtitle: nil, badge: nil) {
                 onBuy(.removeAds)
             }
-            .frame(width: 104)
+            .frame(width: 90)
             .disabled(removeAdsPrice == nil)
         }
         .padding(12)
@@ -282,13 +282,13 @@ struct CoinPackTile: View {
                 .scaledToFit()
                 .frame(height: 70)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 14)
+                .padding(.top, 10)
             Text(MetaFormat.number(amount))
                 .font(RH.font(23, .heavy))
                 .foregroundColor(RH.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .padding(.top, 8)
+                .padding(.top, 0)
             Text(name)
                 .font(RH.font(15, .bold))
                 .foregroundColor(RH.inkSoft)

@@ -122,17 +122,17 @@ struct WinScreen: View {
             street
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .frame(minHeight: 120)
-                .zIndex(1)
-
-            resultCard
-                .overlay(alignment: .topTrailing) {
-                    // Mayor Mittens leans on the card's top-right corner.
-                    MayorView(.happy, size: 96)
-                        .offset(x: 6, y: -74)
+                .overlay(alignment: .bottomTrailing) {
+                    // Mayor Mittens stands on the pavement at the right, watching the new house.
+                    MayorView(.happy, size: 92)
+                        .offset(x: 10, y: -12)
                         .playPopIn(delay: 0.9)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
+                .zIndex(1)
+
+            resultCard
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
                 .offset(y: cardShown ? 0 : 60)
@@ -166,7 +166,8 @@ struct WinScreen: View {
     private var street: some View {
         GeometryReader { geometry in
             let size: CGSize = geometry.size
-            let ground: CGFloat = max(0, size.height - 30)
+            // Leave room under the pavement line for the plot plaques and their stars.
+            let ground: CGFloat = max(0, size.height - 50)
             let tile: CGFloat = streetTile(width: size.width, ground: ground)
             let up: CGFloat = StreetPlotView.above(tile: tile)
             let plots: [WinPlot] = plotLayout(width: size.width, tile: tile)
@@ -294,7 +295,7 @@ struct WinScreen: View {
             HStack(spacing: 12) {
                 if canDouble {
                     // win.double: the button says what you get before the tap.
-                    GlossyButton("Double coins", color: .cream, height: .tall, icon: "ic_ad", subtitle: nil, badge: nil, action: onDouble)
+                    GlossyButton("Double coins", color: .cream, height: .tall, icon: "ic_ad", subtitle: nil, badge: nil, titleLines: 2, action: onDouble)
                         .accessibilityLabel(Text("Double coins, watch an ad"))
                 }
                 // win.next

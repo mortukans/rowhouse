@@ -47,6 +47,8 @@ struct LevelCardSheet: View {
             VStack(spacing: 18) {
                 Stars(model.stars, of: 3, size: 84)
                     .padding(.top, 4)
+                    // The stars' frame has air under the lower two: pull the goals up to them (06_level_card).
+                    .padding(.bottom, -10)
                 goalsBox
                 // home.replay / home.play
                 GlossyButton(model.isReplay ? "Play again" : "Play",

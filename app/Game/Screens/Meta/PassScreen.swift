@@ -127,6 +127,8 @@ struct PassScreen: View {
             // screens such as the iPhone SE; scrolling only as a last resort (Display Zoom etc.).
             ViewThatFits(in: .vertical) {
                 content(compact: false)
+                // Regular sizes with a smaller mayor scene before falling back to the compact layout.
+                content(compact: false, shortScene: true)
                 content(compact: true)
                 ScrollView(.vertical, showsIndicators: false) {
                     content(compact: true)
@@ -135,15 +137,17 @@ struct PassScreen: View {
             }
 
             // Drawn last: visible from the first frame, always tappable.
-            RHCloseButton(action: onClose)
-                .padding(.top, 8)
+            // Square ✕ as in the design (28_pass_year).
+            RHRoundButton(icon: "ic_close", fallback: "xmark", size: 46, square: true, action: onClose)
+                .accessibilityLabel("Close")
+                .padding(.top, 4)
                 .padding(.trailing, 14)
         }
     }
 
-    private func content(compact: Bool) -> some View {
+    private func content(compact: Bool, shortScene: Bool = false) -> some View {
         VStack(spacing: 0) {
-            lanternScene(compact: compact)
+            lanternScene(compact: compact, short: shortScene)
                 .padding(.top, compact ? 2 : 8)
 
             MetaSign("No-Ads Pass", large: true) // pass.title
@@ -151,13 +155,13 @@ struct PassScreen: View {
             Text("Quiet evenings in town") // pass.sub
                 .font(RH.font(compact ? 17 : 19, .bold))
                 .foregroundColor(.white)
-                .padding(.top, compact ? 4 : 10)
+                .padding(.top, compact ? 4 : 6)
 
-            Spacer(minLength: compact ? 8 : 14)
+            Spacer(minLength: compact ? 8 : 12)
 
             benefits(compact: compact)
 
-            Spacer(minLength: compact ? 18 : 24)
+            Spacer(minLength: compact ? 18 : 18)
 
             HStack(alignment: .top, spacing: 12) {
                 PassPlanCard(
@@ -184,7 +188,7 @@ struct PassScreen: View {
             // Both cards as tall as the taller one.
             .fixedSize(horizontal: false, vertical: true)
 
-            Spacer(minLength: compact ? 12 : 18)
+            Spacer(minLength: compact ? 12 : 12)
 
             GlossyButton(ctaTitle, color: passActive ? .cream : .primary, height: .tall, icon: nil, subtitle: nil, badge: nil) {
                 onSubscribe(plan)
@@ -197,7 +201,7 @@ struct PassScreen: View {
                 .foregroundColor(RH.hex("#F1E6FF"))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, compact ? 6 : 10)
+                .padding(.top, compact ? 6 : 8)
                 .padding(.horizontal, 2)
 
             HStack(spacing: 6) {
@@ -205,17 +209,17 @@ struct PassScreen: View {
                 linkButton("Terms", action: onTerms) // pass.terms
                 linkButton("Privacy", action: onPrivacy) // pass.privacy
             }
-            .padding(.top, compact ? 0 : 4)
+            .padding(.top, 0)
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, compact ? 4 : 16)
+        .padding(.bottom, compact ? 4 : 8)
         // Fills the screen: the spare height goes to the spacers around the plans, down to Restore · Terms · Privacy.
         .frame(maxHeight: .infinity)
     }
 
-    private func lanternScene(compact: Bool) -> some View {
-        let sceneHeight: CGFloat = compact ? 84 : 170
-        let mayorHeight: CGFloat = compact ? 76 : 150
+    private func lanternScene(compact: Bool, short: Bool = false) -> some View {
+        let sceneHeight: CGFloat = compact ? 84 : (short ? 118 : 152)
+        let mayorHeight: CGFloat = compact ? 76 : (short ? 110 : 142)
         let lanternWidth: CGFloat = compact ? 22 : 30
         return ZStack(alignment: .bottom) {
             PassBulbString()
@@ -247,7 +251,7 @@ struct PassScreen: View {
     }
 
     private func benefits(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 2 : 10) {
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             benefitRow(icon: "noads", text: "No banners and no ads between levels", compact: compact) // pass.b1
             benefitRow(icon: "bulb", text: "3 free hints every day", compact: compact) // pass.b2
             benefitRow(icon: "coin", text: "100 coins as a gift every day", compact: compact) // pass.b3
@@ -264,13 +268,13 @@ struct PassScreen: View {
             Image(icon)
                 .resizable()
                 .scaledToFit()
-                .frame(width: compact ? 24 : 40, height: compact ? 24 : 40)
+                .frame(width: compact ? 24 : 30, height: compact ? 24 : 30)
             Text(text)
                 .font(RH.font(compact ? 15 : 16, .bold))
                 .foregroundColor(RH.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: compact ? 26 : 40)
+        .frame(minHeight: compact ? 26 : 30)
     }
 
     private func linkButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -325,7 +329,7 @@ struct PassPlanCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 8)
-            .padding(.top, compact ? 14 : 18)
+            .padding(.top, compact ? 14 : 16)
             .padding(.bottom, compact ? 8 : 12)
             .frame(maxWidth: .infinity, minHeight: compact ? 88 : 104, maxHeight: .infinity)
             .background(

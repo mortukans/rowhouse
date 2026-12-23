@@ -256,17 +256,19 @@ final class RowhouseBoardModel: ObservableObject {
     /// -preview -screen only (PreviewRouter): told when a board is on screen, to hold a sign or lift a piece.
     static var previewDidShow: ((RowhouseBoardModel) -> Void)?
 
-    /// -preview only: the Street Party or Night falls sign (with bunting for the party), kept up for a screenshot.
+    /// -preview only: the Street Party sign with bunting and confetti, kept up for a screenshot. Night shows
+    /// the night itself, as 15_night.png: lit town, x2 and the cheering mayor, no sign over the houses.
     func previewHoldSign(isParty: Bool) {
         signTask?.cancel()
         buntingTask?.cancel()
-        nextSign += 1
-        if isParty {
-            sign = BoardSign(id: nextSign, title: "Street Party", subtitle: "One color, five times the points", isParty: true)
-        } else {
-            sign = BoardSign(id: nextSign, title: "Night falls", subtitle: "Double points this round", isParty: false)
+        guard isParty else {
+            sign = nil
+            isBunting = false
+            return
         }
-        isBunting = isParty
+        nextSign += 1
+        sign = BoardSign(id: nextSign, title: "Street Party", subtitle: "One color, five times the points", isParty: true)
+        isBunting = true
     }
     #endif
 

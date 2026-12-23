@@ -97,15 +97,16 @@ extension RowhouseBoardScene {
         let wide: CGFloat = CGFloat(shape.width)
         let fitted: CGFloat = min(
             cell * BoardTokens.trayScaleMax, (trayFrame.height - 24) / high,
-            (slotSpan - 14) / wide, 30)
+            (slotSpan - 14) / wide, 33) // about 32 points a cell in the mockups
         let lowest: CGFloat = min(26, (trayFrame.height - 12) / high, (slotSpan - 6) / wide)
         return max(fitted, lowest)
     }
 
-    /// One soft plum shadow (#140828 at 25%) for the whole piece, blurred, 10 points under it. Drawn around the
-    /// piece's own middle at `size` points a cell, as pieceNode.
-    func softShadow(_ shape: RowhouseEngine.Shape, size: CGFloat) -> SKNode {
-        let radius: CGFloat = 9
+    /// One soft plum shadow (#140828, 40% by default) for the whole piece, blurred, `drop` points under it.
+    /// Drawn around the piece's own middle at `size` points a cell, as pieceNode. 25% read as no shadow at all
+    /// over the dark board, so the held piece did not look lifted.
+    func softShadow(_ shape: RowhouseEngine.Shape, size: CGFloat, alpha: CGFloat = 0.4, drop: CGFloat = 12) -> SKNode {
+        let radius: CGFloat = 10
         let path = CGMutablePath()
         for part in shape.cells {
             let rect = CGRect(
@@ -115,7 +116,7 @@ extension RowhouseBoardScene {
             path.addRect(rect)
         }
         let fill = SKShapeNode(path: path)
-        fill.fillColor = SKColor(red: 0.078, green: 0.031, blue: 0.157, alpha: 0.25)
+        fill.fillColor = SKColor(red: 0.078, green: 0.031, blue: 0.157, alpha: alpha)
         fill.strokeColor = .clear
         fill.lineWidth = 0
         let blur = SKEffectNode()
@@ -128,7 +129,7 @@ extension RowhouseBoardScene {
             size: CGSize(width: CGFloat(shape.width) * size + radius * 6, height: CGFloat(shape.height) * size + radius * 6))
         blur.addChild(margin)
         blur.addChild(fill)
-        blur.position = CGPoint(x: 0, y: -10)
+        blur.position = CGPoint(x: 0, y: -drop)
         blur.zPosition = -1
         return blur
     }

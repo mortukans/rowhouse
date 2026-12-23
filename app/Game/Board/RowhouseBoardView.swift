@@ -50,6 +50,7 @@ struct RowhouseBoardView: View {
             viewHeight = height
         }
         .coordinateSpace(.named(BoardSpace.name))
+        .overlay(alignment: .top) { skyConfetti }
         .overlay { BoardFlightLayer(model: model, spriteOrigin: spriteFrame.origin, targets: targets) }
         .background(background)
         .task { await model.load(services: services) }
@@ -135,6 +136,16 @@ struct RowhouseBoardView: View {
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+
+    /// Street Party confetti from the top of the screen down to the string of bulbs (14_street_party.png).
+    private var skyConfetti: some View {
+        // Top bar (70) plus the scene down to its bulbs, which sit 32 points above the board frame.
+        let band: CGFloat = 70 + max(60, model.boardFrame.minY + 10)
+        return BoardSkyConfetti(isShown: model.isBunting, reduceMotion: reduceMotion)
+            .frame(height: band)
+            .frame(maxWidth: .infinity)
+            .ignoresSafeArea(edges: .top)
     }
 
     /// The flags hang along the board's top frame, under the string of bulbs.

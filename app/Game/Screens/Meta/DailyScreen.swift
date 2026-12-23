@@ -70,7 +70,7 @@ struct DailyScreen: View {
                 MetaHeader(title: "Daily Block", coins: coins, onCoins: onCoins, bunting: true) // daily.title
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 18) {
+                    VStack(spacing: 12) {
                         mayorBubble
                         DailyCalendarHouse(
                             dayOfMonth: dayOfMonth,
@@ -78,7 +78,7 @@ struct DailyScreen: View {
                             doneDays: doneDays,
                             leadingBlanks: leadingBlanks
                         )
-                        .padding(.top, 12)
+                        .padding(.top, 2)
 
                         if playedToday {
                             GlossyButton("Play it again", color: .cream, height: .tall, icon: nil, subtitle: nil, badge: nil, action: onPlay) // daily.again
@@ -87,7 +87,7 @@ struct DailyScreen: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, 14)
+                    .padding(.top, 6)
                     .padding(.bottom, 24)
                 }
                 .scrollBounceBehavior(.basedOnSize)

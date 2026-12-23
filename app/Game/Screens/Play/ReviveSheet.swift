@@ -40,7 +40,7 @@ struct ReviveSheet: View {
         // fail.title
         Sheet(title: "No room left", signColor: .red, onClose: nil) {
             VStack(spacing: 0) {
-                MayorView(.worried, size: 128)
+                MayorView(.worried, size: 124)
                     .playPopIn(delay: 0.08)
 
                 // fail.text
@@ -53,7 +53,7 @@ struct ReviveSheet: View {
                 if adAvailable {
                     // fail.watch + fail.watchSub
                     GlossyButton("Make room", color: .green, height: .tall, icon: "ic_ad", subtitle: "Watch an ad", badge: nil, action: onWatchAd)
-                        .padding(.top, 18)
+                        .padding(.top, 16)
                 } else {
                     PlayNoVideoLine()
                         .padding(.top, 12)
@@ -80,7 +80,7 @@ struct ReviveSheet: View {
 
     @ViewBuilder
     private var neededBox: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 4) {
             if goalsLeft.isEmpty, let score = score {
                 // play.score
                 Text("Score")
@@ -102,7 +102,7 @@ struct ReviveSheet: View {
                 }
             }
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .background(

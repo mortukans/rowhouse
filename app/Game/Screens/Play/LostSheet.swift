@@ -24,7 +24,7 @@ struct LostSheet: View {
 
                 // fail.again
                 GlossyButton("Try again", color: .primary, height: .tall, icon: nil, subtitle: nil, badge: nil, action: onTryAgain)
-                    .padding(.top, 22)
+                    .padding(.top, 18)
                 // pause.home
                 GlossyButton("Back to street", color: .cream, height: .short, icon: nil, subtitle: nil, badge: nil, action: onHome)
                     .padding(.top, 12)

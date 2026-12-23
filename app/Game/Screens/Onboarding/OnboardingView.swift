@@ -26,7 +26,8 @@ struct OnboardingView: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 2)
                 // The bubble hangs over the string of bulbs at the top of the board, as in the mockup.
-                .padding(.bottom, -34)
+                // -44: the bubble covers most of the bulbs and ends about 12 points above the board (02-04 mockups).
+                .padding(.bottom, -44)
                 .zIndex(1)
             board
             bottomBar

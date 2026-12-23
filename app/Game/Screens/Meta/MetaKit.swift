@@ -73,10 +73,11 @@ struct MetaHeader: View {
                 Pill(icon: "coin", text: MetaFormat.number(coins), onPlus: onCoins)
             }
             .padding(.horizontal, 14)
-            .padding(.top, 8)
+            .padding(.top, 0)
             if bunting {
+                // Hangs right under the sign, as in the design (no gap above the page).
                 MetaBunting()
-                    .padding(.top, 10)
+                    .padding(.top, -6)
             }
         }
         .padding(.bottom, 8)
@@ -104,7 +105,7 @@ struct MetaBunting: View {
             let flagWidth: CGFloat = 12
             let flagHeight: CGFloat = 13
             let step: CGFloat = 16
-            let sag: CGFloat = 17
+            let sag: CGFloat = 7
             let top: CGFloat = 2
             let half: CGFloat = size.width / 2
             guard half > 0 else { return }
@@ -129,7 +130,7 @@ struct MetaBunting: View {
                 context.fill(triangle, with: .color(MetaBunting.colours[i % MetaBunting.colours.count]))
             }
         }
-        .frame(height: 34)
+        .frame(height: 24)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -173,12 +174,15 @@ struct MetaNightGlass: View {
 
 /// Warm lit glass (style.css .wn and .dw.lit).
 struct MetaWarmGlass: View {
+    /// Radius of the glow; larger windows pass more so their rims stay amber, not burnt orange.
+    var endRadius: CGFloat = 110
+
     var body: some View {
         RadialGradient(
             gradient: Gradient(colors: [RH.hex("#FFF0A8"), RH.hex("#FFB93A"), RH.hex("#F59A1E")]),
             center: UnitPoint(x: 0.5, y: 0.7),
             startRadius: 0,
-            endRadius: 110
+            endRadius: endRadius
         )
     }
 }

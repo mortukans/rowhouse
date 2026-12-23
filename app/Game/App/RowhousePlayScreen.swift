@@ -370,7 +370,7 @@ struct RowhousePlayScreen<Board: View>: View {
     private func startPreview() {
         guard let wanted = PreviewRouter.playExtra(for: session) else { return }
         Task {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
             case .pause:

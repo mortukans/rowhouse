@@ -59,7 +59,7 @@ struct BoardTopBar: View {
         .rhCard(radius: 20)
         .overlay(alignment: .topLeading) {
             // A small plain tag on the card's top left edge, clear of the goals.
-            StreetSign(model.title, color: model.isHard ? .red : .blue, size: 15 * big, rivets: false)
+            StreetSign(model.title, color: model.isHard ? .red : .blue, size: 14 * big, rivets: false)
                 .fixedSize()
                 .offset(x: 12, y: -11)
         }
@@ -75,15 +75,16 @@ struct BoardTopBar: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if isClassic && model.isNight {
+                // A small badge in the corner (15_night.png), not a second number next to the score.
                 Text("x2")
-                    .font(RH.font(20 * big, .heavy))
+                    .font(RH.font(17 * big, .heavy))
                     .foregroundStyle(RH.cream)
                     .lineLimit(1)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 1)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 0)
                     .background(Capsule().fill(RH.bg))
                     .fixedSize()
-                    .offset(x: -10, y: -6)
+                    .offset(x: -10, y: -9)
                     .accessibilityHidden(true)
             }
         }
@@ -175,7 +176,7 @@ struct BoardTopBar: View {
             }
             if model.starsLeft > 0 {
                 Text("\(model.starsLeft)")
-                    .font(RH.font(15 * big, .heavy))
+                    .font(RH.font(14 * big, .heavy))
                     .foregroundStyle(Color.white)
                     .monospacedDigit()
                     .padding(.leading, 4)
@@ -211,7 +212,7 @@ struct BoardTopBar: View {
     /// "Best 12,430" on a brown tag.
     private var bestTag: some View {
         Text("Best \(BoardWords.number(max(model.best, model.score)))") // play.best
-            .font(RH.font(15 * big, .heavy))
+            .font(RH.font(14 * big, .heavy))
             .foregroundStyle(Color.white)
             .lineLimit(1)
             .padding(.horizontal, 12)
@@ -362,6 +363,75 @@ struct BoardBunting: View {
         .opacity(isShown ? 1 : 0)
         .offset(y: isShown || reduceMotion ? 0 : -24)
         .animation(isShown ? .spring(response: 0.4, dampingFraction: 0.6) : .easeIn(duration: 0.3), value: isShown)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Sky confetti
+
+/// Street Party confetti over the sky, the top bar and the string of bulbs (14_street_party.png), where the
+/// scene's own confetti cannot reach. Falls in a loop while shown; fades out towards the bottom of its band.
+struct BoardSkyConfetti: View {
+    let isShown: Bool
+    let reduceMotion: Bool
+
+    private static let colours: [Color] = ["#E2443F", "#FFC23E", "#3FB6A8", "#FFF0D8", "#5A8DF0", "#FF9DBB", "#7B4BC4"]
+        .map { (hex: String) -> Color in RH.hex(hex) }
+
+    /// One fixed piece: x in 0...1, speed in points per second, start phase, size, spin.
+    private struct Piece {
+        let x: CGFloat
+        let speed: CGFloat
+        let phase: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+        let spin: CGFloat
+        let sway: CGFloat
+        let colour: Int
+    }
+
+    /// A fixed spread (no random numbers), so every frame and every screenshot is the same picture.
+    private static let pieces: [Piece] = (0..<54).map { (i: Int) -> Piece in
+        let a: CGFloat = CGFloat((i * 37) % 54) / 54
+        let b: CGFloat = CGFloat((i * 23 + 11) % 54) / 54
+        let c: CGFloat = CGFloat((i * 13 + 5) % 54) / 54
+        return Piece(
+            x: (CGFloat(i) + 0.5) / 54 * 0.92 + a * 0.08,
+            speed: 46 + b * 58,
+            phase: c * 900,
+            width: 9 + a * 7,
+            height: 5 + b * 4,
+            spin: 1.2 + c * 2.6,
+            sway: 6 + a * 10,
+            colour: i % 7)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !isShown || reduceMotion)) { context in
+            Canvas { canvas, size in
+                let t: CGFloat = CGFloat(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+                let span: CGFloat = size.height + 40
+                guard span > 40 else { return }
+                for piece in BoardSkyConfetti.pieces {
+                    let travel: CGFloat = reduceMotion ? piece.phase : piece.phase + t * piece.speed
+                    let y: CGFloat = travel.truncatingRemainder(dividingBy: span) - 20
+                    let x: CGFloat = piece.x * size.width + sin(t * 0.9 + piece.phase) * piece.sway
+                    let fade: CGFloat = min(1, max(0, (size.height - y) / (size.height * 0.3)))
+                    guard fade > 0 else { continue }
+                    let angle: CGFloat = t * piece.spin + piece.phase
+                    // Flip like paper: the short side breathes with the spin.
+                    let squash: CGFloat = max(0.25, abs(cos(angle * 1.3)))
+                    let rect = CGRect(x: -piece.width / 2, y: -piece.height * squash / 2,
+                                      width: piece.width, height: piece.height * squash)
+                    let move = CGAffineTransform(translationX: x, y: y).rotated(by: angle)
+                    let path = Path(roundedRect: rect, cornerRadius: 1.5).applying(move)
+                    canvas.fill(path, with: .color(BoardSkyConfetti.colours[piece.colour].opacity(Double(fade))))
+                }
+            }
+        }
+        .opacity(isShown ? 1 : 0)
+        .animation(.easeOut(duration: 0.3), value: isShown)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

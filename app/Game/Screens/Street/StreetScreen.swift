@@ -227,6 +227,7 @@ struct StreetScreen: View {
                                subtitle: dailySubtitle,
                                icon: "calendar",
                                color: .cream,
+                               tint: RH.hex("#5B3A8E"), // violet words on cream, as 05_street.png
                                action: onDaily)
             }
         }
@@ -406,6 +407,8 @@ private struct StreetModeCard: View {
     let subtitle: String
     let icon: String
     let color: RHButtonColor
+    /// Text colour instead of the palette's, when set.
+    var tint: Color? = nil
     let action: () -> Void
 
     var body: some View {
@@ -424,6 +427,7 @@ private struct StreetModeCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
+                .foregroundStyle(tint ?? RH.button(color).text)
             }
         }
         .buttonStyle(StreetModeCardStyle(palette: RH.button(color)))

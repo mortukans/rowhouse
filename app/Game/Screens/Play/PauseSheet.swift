@@ -32,15 +32,12 @@ struct PauseSheet: View {
             VStack(spacing: 0) {
                 // pause.sound
                 RHToggle("Sound", isOn: $sound)
-                    .padding(.vertical, 4)
                 RHDivider()
                 // pause.music
                 RHToggle("Music", isOn: $music)
-                    .padding(.vertical, 4)
                 RHDivider()
                 // pause.haptics
                 RHToggle("Vibration", isOn: $vibration)
-                    .padding(.vertical, 4)
 
                 // pause.resume
                 GlossyButton("Resume", color: .primary, height: .tall, icon: nil, subtitle: nil, badge: nil, action: onResume)

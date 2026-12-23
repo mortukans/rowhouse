@@ -194,7 +194,7 @@ struct ResidentWindow: View {
             let size: CGSize = geo.size
             let extra: CGFloat = size.height * 0.08
             ZStack(alignment: .top) {
-                MetaWarmGlass()
+                MetaWarmGlass(endRadius: max(110, size.width * 0.85))
                     .frame(width: size.width, height: size.height)
                     .clipShape(shape)
                     .overlay(shape.stroke(RH.cream, lineWidth: 5))

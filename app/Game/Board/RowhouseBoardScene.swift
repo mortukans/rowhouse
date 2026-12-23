@@ -484,7 +484,14 @@ final class RowhouseBoardScene: SKScene {
     #if DEBUG
     /// -preview -screen drag only (PreviewRouter): a piece held over the board, a little above and right of its ghost,
     /// with the ghost and the line glow of showGhost(). No touch and no drag state: the next real touch clears it.
-    func previewLift(slot: Int, row: Int, column: Int) {
+    func previewLift(slot askedSlot: Int, row askedRow: Int, column askedColumn: Int) {
+        // The picture (13_drag_preview) wants the held piece over a lit street with room around it:
+        // among the places that light a line, the one whose lifted piece covers the fewest houses wins.
+        let picked: (slot: Int, row: Int, column: Int) = previewPlace(
+            fallback: (slot: askedSlot, row: askedRow, column: askedColumn))
+        let slot: Int = picked.slot
+        let row: Int = picked.row
+        let column: Int = picked.column
         guard isBuilt, drag == nil, state.tray.indices.contains(slot), let piece = state.tray[slot],
               RowhouseEngine.canPlace(state, slot: slot, row: row, column: column) else { return }
         ghost?.removeFromParent()
@@ -531,13 +538,45 @@ final class RowhouseBoardScene: SKScene {
         let big: CGFloat = cell * BoardTokens.dragScale
         let node: SKNode = pieceNode(piece, size: big, light: light)
         node.name = "previewLift"
-        node.addChild(softShadow(shape, size: big))
-        // Straight above its ghost, within the 1.05 cell magnet, as a real drag would hold it.
-        node.position = CGPoint(x: centre.x, y: centre.y + cell * 1.1)
+        // Held a little less than half a cell above its ghost, so it reads as in the hand (not placed),
+        // with a darker plum shadow that falls onto the ghost.
+        let lift: CGFloat = (cell * 0.42).rounded()
+        node.addChild(softShadow(shape, size: big, alpha: 0.5, drop: lift * 0.7 + 6))
+        node.position = CGPoint(x: centre.x, y: centre.y + lift)
         node.zRotation = 0
         dragLayer.addChild(node)
         reportLinePreview(isClear)
         trayLayer.childNode(withName: "slot\(slot)")?.isHidden = true
+    }
+
+    /// -preview only: the place for previewLift. Lines lit count most (a row a little more than a column),
+    /// then the fewest houses under the lifted piece (its cells one row up). Without any line: the fallback.
+    private func previewPlace(fallback: (slot: Int, row: Int, column: Int)) -> (slot: Int, row: Int, column: Int) {
+        var best: (slot: Int, row: Int, column: Int)?
+        var bestScore: Int = Int.min
+        for slot in state.tray.indices {
+            guard let piece = state.tray[slot] else { continue }
+            let shape: RowhouseEngine.Shape = RowhouseEngine.shapes[piece.s]
+            for row in 0..<8 {
+                for column in 0..<8 where RowhouseEngine.canPlace(state, slot: slot, row: row, column: column) {
+                    let lines: RowhouseEngine.Lines = RowhouseEngine.preview(state, slot: slot, row: row, column: column)
+                    guard lines.count > 0 else { continue }
+                    var covered: Int = 0
+                    for part in shape.cells {
+                        let r: Int = row + part.row - 1
+                        let c: Int = column + part.column
+                        guard (0..<8).contains(r), (0..<8).contains(c) else { continue }
+                        if state.col[r * 8 + c] != RowhouseEngine.empty { covered += 1 }
+                    }
+                    let score: Int = lines.count * 100 + lines.rows.count * 10 - covered * 8 + (row > 0 ? 2 : 0)
+                    if score > bestScore {
+                        bestScore = score
+                        best = (slot: slot, row: row, column: column)
+                    }
+                }
+            }
+        }
+        return best ?? fallback
     }
     #endif
 

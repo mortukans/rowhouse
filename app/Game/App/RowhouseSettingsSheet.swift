@@ -113,6 +113,5 @@ struct RowhouseSettingsSheet: View {
     private func settingRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .frame(minHeight: 50)
-            .padding(.vertical, 2)
     }
 }

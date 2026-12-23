@@ -270,6 +270,10 @@ struct GlossyButton: View {
     let trailingIcon: String?
     let subtitle: String?
     let badge: String?
+    /// Lines the title may wrap to (1 = shrink to fit on one line).
+    let titleLines: Int
+    /// A second picture between `icon` and the title (e.g. ad + coin + "+57").
+    let secondIcon: String?
     let action: () -> Void
 
     init(_ title: String,
@@ -279,6 +283,8 @@ struct GlossyButton: View {
          trailingIcon: String? = nil,
          subtitle: String? = nil,
          badge: String? = nil,
+         titleLines: Int = 1,
+         secondIcon: String? = nil,
          action: @escaping () -> Void) {
         self.title = title
         self.color = color
@@ -287,6 +293,8 @@ struct GlossyButton: View {
         self.trailingIcon = trailingIcon
         self.subtitle = subtitle
         self.badge = badge
+        self.titleLines = max(1, titleLines)
+        self.secondIcon = secondIcon
         self.action = action
     }
 
@@ -316,7 +324,7 @@ struct GlossyButton: View {
 
     private var iconSize: CGFloat {
         switch height {
-        case .hero: return 38
+        case .hero: return 28
         case .tall: return 34
         case .short: return 26
         }
@@ -348,11 +356,19 @@ struct GlossyButton: View {
                     .fontWeight(.heavy)
                     .frame(width: iconSize, height: iconSize)
             }
+            if let second = secondIcon {
+                RHIcon(second)
+                    .fontWeight(.heavy)
+                    .frame(width: iconSize, height: iconSize)
+            }
             VStack(alignment: stackAlignment, spacing: -6) {
                 Text(title)
-                    .font(RH.font(titleSize, .heavy))
-                    .lineLimit(1)
+                    .font(RH.font(titleLines > 1 ? titleSize - 2 : titleSize, .heavy))
+                    .lineLimit(titleLines)
+                    .multilineTextAlignment(icon == nil ? TextAlignment.center : TextAlignment.leading)
+                    .lineSpacing(titleLines > 1 ? -4 : 0)
                     .minimumScaleFactor(0.6)
+                    .fixedSize(horizontal: false, vertical: titleLines > 1)
                 if let sub = subtitle {
                     Text(sub)
                         .font(RH.font(14, .bold))
@@ -927,9 +943,9 @@ struct StatBox: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: -2) {
             Text(label)
-                .font(RH.font(14, .bold))
+                .font(RH.font(17, .bold))
                 .foregroundStyle(RH.inkSoft)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

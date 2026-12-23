@@ -56,9 +56,9 @@ struct PlayGoalChip: View {
             Image(icon)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 40)
             Text("\(count)")
-                .font(RH.font(30, .heavy))
+                .font(RH.font(28, .heavy))
                 .foregroundStyle(RH.ink)
                 .monospacedDigit()
         }
