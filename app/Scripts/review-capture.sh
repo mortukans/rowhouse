@@ -134,6 +134,10 @@ boot_sim() {
   xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 \
     --wifiBars 3 --cellularMode active --cellularBars 4 || true
   xcrun simctl install "$udid" "$APP" || say "install failed on $udid"
+  # Warm-up: the first launches after a fresh boot draw late (blank purple captures in run 1).
+  xcrun simctl launch "$udid" "$BUNDLE_ID" -preview -screen street < /dev/null > /dev/null 2>&1 || true
+  sleep 25
+  xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
 }
 
 # ---------------------------------------------------------------- screenshots
