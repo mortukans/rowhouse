@@ -126,35 +126,45 @@ final class ReviewTests: XCTestCase {
     // MARK: 05 fail and revive
 
     func test05FailAndRevive() {
-        launch(["-uitest", "-startLevel", "60", "-autoplayBad", "-adlog"])
+        // Level 59 is won first (good play), so the consent and tracking questions are answered and a
+        // rewarded ad can load; then the app is relaunched on the same save with bad play for level 60.
+        launch(["-uitest", "-startLevel", "59", "-autoplay", "-adlog"])
+        let won = drive(seconds: 200, advance: journeyLabels, nextLimit: 1)
+        log("level 59 won: \(won)")
+        drive(seconds: 12, advance: ["No thanks"], playStreetLevel: false)
+        app.terminate()
+        launch(["-uitest", "-autoplayBad", "-adlog"])
         if !tapStreetLevel(60, timeout: 60) { log("Level 60 button not found") }
 
-        // First fail.
+        // First fail: revive with the rewarded ad.
         if waitForNoRoom(timeout: 180) {
             sleep(3)
-            if let revive = find(["Make room, Watch an ad"]) ?? find(["Make room"]) ?? find(["Watch an ad, keep playing", "Revive"]) {
-                tap(revive)
+            let adButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Watch an ad")).firstMatch
+            if adButton.waitForExistence(timeout: 5) {
+                log("tap '\(adButton.label)'")
+                tap(adButton)
                 holdAdsUntil = Date().addingTimeInterval(30)
                 log("rewarded ad: waiting 30 s before closing")
                 closeAd(timeout: 70)
             } else {
-                log("no revive button")
+                log("no 'Watch an ad' revive button (labels: \(app.buttons.allElementsBoundByIndex.prefix(12).map { $0.label }))")
             }
         } else {
             log("no 'No room left' within 180 s")
         }
 
         // Keep playing badly until the second fail.
-        if waitForNoRoom(timeout: 180) {
+        if waitForNoRoom(timeout: 240) {
             sleep(3)
             if let endGame = find(["End game", "Give up"]) { tap(endGame) } else { log("no End game button") }
         } else {
-            log("no second 'No room left' within 180 s")
+            log("no second 'No room left' within 240 s")
         }
-        if let again = waitFor(["Try again", "Play again", "Start again"], timeout: 20) {
+        drive(seconds: 15, advance: ["No thanks"], playStreetLevel: false)
+        if let again = waitFor(["Try again", "Play again", "Start again"], timeout: 30) {
             sleep(3)
             tap(again)
-            drive(seconds: 10, advance: ["Got it"], playStreetLevel: false)
+            drive(seconds: 15, advance: ["Got it"], playStreetLevel: false)
         } else {
             log("no Try again")
         }
@@ -172,9 +182,18 @@ final class ReviewTests: XCTestCase {
         drive(seconds: 40, advance: ["Got it", "No thanks"], playStreetLevel: false)
         backToStreet()
 
-        log("Classic")
-        if waitForStreet(timeout: 30) { tapLabel(["Classic"], timeout: 10) }
-        let end = Date().addingTimeInterval(150)
+        log("Classic (relaunch on the same save)")
+        app.terminate()
+        launch(["-uitest", "-autoplayBad"])
+        if waitForStreet(timeout: 60) { tapLabel(["Classic"], timeout: 10) }
+        // Background and foreground in the middle of a Classic game.
+        sleep(20)
+        log("home button (background) during Classic")
+        XCUIDevice.shared.press(.home)
+        sleep(6)
+        app.activate()
+        log("back in the app")
+        let end = Date().addingTimeInterval(240)
         var over = false
         while Date() < end {
             handleInterruptions(ads: true)
@@ -186,7 +205,7 @@ final class ReviewTests: XCTestCase {
             }
             sleep(2)
         }
-        log(over ? "Classic game over" : "Classic: no game over within 150 s")
+        log(over ? "Classic game over" : "Classic: no game over within 240 s")
         sleep(5)
         tapLabel(["Street", "Back to street", "Home"], timeout: 10)
         sleep(3)
