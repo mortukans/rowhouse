@@ -604,35 +604,44 @@ struct StreetSign: View {
         let radius: CGFloat = max(8, 13 * k)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let dot: CGFloat = max(4, 5 * k)
-        return Text(text)
+        let padH: CGFloat = 26 * k
+        let padTop: CGFloat = 7 * k
+        let padBottom: CGFloat = 5 * k
+        let rimInset: CGFloat = 3.5 * k
+        let rimWidth: CGFloat = 2 * k
+        let dotPad: CGFloat = 11 * k - dot / 2
+        let lipY: CGFloat = 4 * k
+        let shadowR: CGFloat = 7 * k
+        let shadowY: CGFloat = 8 * k
+        let body: LinearGradient = LinearGradient(colors: [p.top, p.bottom], startPoint: .top, endPoint: .bottom)
+        // dark rim, then the cream enamel line
+        let rim = shape
+            .inset(by: rimInset)
+            .stroke(RH.signLine, lineWidth: rimWidth)
+            .allowsHitTesting(false)
+        let rivets = HStack(spacing: 0) {
+            Circle().fill(RH.creamDeep).frame(width: dot, height: dot)
+            Spacer(minLength: 0)
+            Circle().fill(RH.creamDeep).frame(width: dot, height: dot)
+        }
+        .shadow(color: RH.bg.opacity(0.45), radius: 0.5, x: 0, y: 1)
+        .padding(.horizontal, dotPad)
+        .allowsHitTesting(false)
+        let label = Text(text)
             .font(RH.font(size, .heavy))
             .foregroundStyle(RH.signText)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .padding(.horizontal, 26 * k)
-            .padding(.top, 7 * k)
-            .padding(.bottom, 5 * k)
-            .background(shape.fill(LinearGradient(colors: [p.top, p.bottom], startPoint: .top, endPoint: .bottom)))
-            .overlay(
-                // dark rim, then the cream enamel line
-                shape
-                    .inset(by: 3.5 * k)
-                    .stroke(RH.signLine, lineWidth: 2 * k)
-                    .allowsHitTesting(false)
-            )
-            .overlay(
-                HStack(spacing: 0) {
-                    Circle().fill(RH.creamDeep).frame(width: dot, height: dot)
-                    Spacer(minLength: 0)
-                    Circle().fill(RH.creamDeep).frame(width: dot, height: dot)
-                }
-                .shadow(color: RH.bg.opacity(0.45), radius: 0.5, x: 0, y: 1)
-                .padding(.horizontal, 11 * k - dot / 2)
-                .allowsHitTesting(false)
-            )
-            .background(shape.fill(p.lip).offset(y: 4 * k))
+            .padding(.horizontal, padH)
+            .padding(.top, padTop)
+            .padding(.bottom, padBottom)
+        return label
+            .background(shape.fill(body))
+            .overlay(rim)
+            .overlay(rivets)
+            .background(shape.fill(p.lip).offset(y: lipY))
             .compositingGroup()
-            .shadow(color: RH.bg.opacity(0.35), radius: 7 * k, x: 0, y: 8 * k)
+            .shadow(color: RH.bg.opacity(0.35), radius: shadowR, x: 0, y: shadowY)
             .accessibilityAddTraits(.isHeader)
     }
 }
