@@ -133,6 +133,9 @@ struct RowhousePlayScreen<Board: View>: View {
             }
         }
         .onAppear(perform: begin)
+        #if DEBUG
+        .task { await runPreview() }
+        #endif
         .onDisappear(perform: end)
         .onChange(of: session.report) { _, report in
             guard let report = report else { return }
@@ -490,17 +493,22 @@ struct RowhousePlayScreen<Board: View>: View {
         scheduleTwistIfDue()
         #if DEBUG
         ReviewTools.notePlay(mode: session.mode, level: session.level)
-        startPreview()
         #endif
     }
 
     #if DEBUG
     /// -preview -screen only (PreviewRouter): the sheet or result of the picture, once the board has built
     /// (an overlay pauses the SpriteView, so it must not come in the middle of the build animation).
-    private func startPreview() {
+    /// Runs as the view's own `.task` (R02): an unstructured Task wrote the card into a screen that was no longer
+    /// the one shown, so the preview pictures had no cards.
+    private func runPreview() async {
         guard let wanted = PreviewRouter.playExtra(for: session) else { return }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+        do {
+            try await Task.sleep(nanoseconds: 3_500_000_000)
+        } catch {
+            return
+        }
+        do {
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
             case .pause:
