@@ -85,18 +85,19 @@ struct RowhouseSettingsSheet: View {
                         button(RHText.string("pass.restore"), action: onRestore) // half width: the short word
                     }
                 }
-                .padding(.top, 18)
+                .padding(.top, PlayTopGap.extra > 0 ? 10 : 18)
 
                 if restoreIsAlone {
                     // An odd count would leave Restore half-width on its own row: full width, full words (R01 B-049).
                     button(RHText.string("set.restore"), action: onRestore)
-                        .padding(.top, 12)
+                        .padding(.top, PlayTopGap.extra > 0 ? 8 : 12)
                 }
 
+                // Phones without a notch (375 x 667): the card ends above the tab bar's icons (R02 N-R02-1).
                 Text(RHText.string("set.version", ["n": version]))
                     .font(RH.font(14, .semibold))
                     .foregroundColor(RH.inkSoft)
-                    .padding(.top, 16)
+                    .padding(.top, PlayTopGap.extra > 0 ? 6 : 16)
             }
         }
     }

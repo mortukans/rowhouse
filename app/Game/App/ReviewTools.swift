@@ -12,6 +12,9 @@ import UIKit
 /// - `-autoplay` / `-autoplayBad`: ReviewRobot drags pieces through the scene's real touch handlers.
 /// - `-perflog`: `[PERF]` lines every 2 s (fps from a CADisplayLink, phys_footprint memory) and launch to first frame.
 /// - `-adlog`: `[ADS]` lines from AdDirector (written there, inside #if DEBUG).
+/// - `-endProbe pause` / `-endProbe kill` (R02 A2): when a robot drop wins the level, `pause` posts
+///   `ReviewTools.pauseProbe` at once (RowhousePlayScreen calls its own pauseTapped(), as a player's tap in the same
+///   moment); `kill` ends the process with exit(0) 0.5 s after the winning drop.
 @MainActor
 enum ReviewTools {
     enum Autoplay: String {
@@ -24,6 +27,17 @@ enum ReviewTools {
         ? .worst : (arguments.contains("-autoplay") ? .best : .off)
     static let logsPerf: Bool = arguments.contains("-perflog")
     static let logsAds: Bool = arguments.contains("-adlog")
+
+    /// R02 A2: "pause", "kill" or nil.
+    static var endProbe: String? {
+        guard let index = arguments.firstIndex(of: "-endProbe"), index + 1 < arguments.count else { return nil }
+        let value: String = arguments[index + 1]
+        return value == "pause" || value == "kill" ? value : nil
+    }
+
+    /// Posted by `-endProbe pause` right after a winning robot drop. RowhousePlayScreen (DEBUG) observes the same
+    /// name, written there as a string literal.
+    static let pauseProbe = Notification.Name("RowhouseReviewPause")
 
     static var startLevel: Int? {
         guard let index = arguments.firstIndex(of: "-startLevel"), index + 1 < arguments.count else { return nil }
@@ -60,6 +74,9 @@ enum ReviewTools {
         }
         if autoplay != .off {
             log("[ROBOT] t=\(seconds()) autoplay=\(autoplay.rawValue) uitest=\(isUITest)")
+        }
+        if let probe = endProbe {
+            log("[ROBOT] endProbe \(probe) armed t=\(seconds()) autoplay=\(autoplay.rawValue)")
         }
         if logsPerf {
             ReviewPerfLog.shared.start()
@@ -325,8 +342,57 @@ final class ReviewRobot {
         guard scene === board, board.state == state, isReady(board),
               RowhouseEngine.canPlace(state, slot: move.slot, row: move.row, column: move.column) else { return }
         let placed: Bool = await drag(board, move: move)
+        // Read before any await: the -endProbe must act in the same moment as the drop.
+        let wonAtOnce: Bool = placed && board.state.over == 2
+        if wonAtOnce {
+            fireEndProbe(board, lateMs: 0)
+        }
         lastMoveAt = Date()
         ReviewTools.log("[ROBOT] t=\(ReviewTools.seconds()) slot=\(move.slot) row=\(move.row) col=\(move.column) placed=\(placed)")
+        if placed && !wonAtOnce && ReviewTools.endProbe != nil {
+            await watchForLateWin(board)
+        }
+    }
+
+    // MARK: -endProbe (R02 A2)
+
+    /// The board whose win already fired the probe (one probe per board).
+    private weak var probedBoard: RowhouseBoardScene?
+
+    /// The scene normally has `over == 2` right after touchesEnded. If it only gets there a moment later, the probe
+    /// still fires (within 1 s) and its line says how late, so the test result can be read correctly.
+    private func watchForLateWin(_ board: RowhouseBoardScene) async {
+        let start = Date()
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard scene === board else { return }
+            if board.state.over == 2 {
+                let ms: Int = Int((Date().timeIntervalSince(start) * 1000).rounded())
+                fireEndProbe(board, lateMs: ms)
+                return
+            }
+            if board.state.over != 0 { return }
+        }
+    }
+
+    private func fireEndProbe(_ board: RowhouseBoardScene, lateMs: Int) {
+        guard let probe = ReviewTools.endProbe, probedBoard !== board else { return }
+        probedBoard = board
+        let level: String = board.level.mode == "street" ? "\(board.level.id)" : board.level.mode
+        ReviewTools.log("[ROBOT] endProbe \(probe) win level=\(level) t=\(ReviewTools.seconds()) lateMs=\(lateMs)")
+        switch probe {
+        case "pause":
+            NotificationCenter.default.post(name: ReviewTools.pauseProbe, object: nil)
+            ReviewTools.log("[ROBOT] endProbe pause posted level=\(level) t=\(ReviewTools.seconds())")
+        case "kill":
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                ReviewTools.log("[ROBOT] endProbe kill exit(0) level=\(level) t=\(ReviewTools.seconds())")
+                exit(0)
+            }
+        default:
+            break
+        }
     }
 
     private func chooseMove(_ board: RowhouseBoardScene, state: RowhouseState) async -> RowhousePlanner.Move? {

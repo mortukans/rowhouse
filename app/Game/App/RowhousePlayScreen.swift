@@ -188,6 +188,12 @@ struct RowhousePlayScreen<Board: View>: View {
         .onChange(of: isBusy) { _, _ in logResultTap("state.isBusy") }
         .onChange(of: isLeaving) { _, _ in logResultTap("state.isLeaving") }
         .onChange(of: overlay) { _, _ in logResultTap("state.route") }
+        // R02 A2 (-endProbe pause): the robot's winning drop posts this; the same call as a player's Pause tap.
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RowhouseReviewPause"))) { _ in
+            let accepted: Bool = overlay == .none && session.report == nil
+            ReviewTools.log("[ROBOT] endProbe pause received t=\(ReviewTools.seconds()) wouldOpenPause=\(accepted) hasReport=\(session.report != nil)")
+            pauseTapped()
+        }
         #endif
     }
 
@@ -725,6 +731,7 @@ struct RowhousePlayScreen<Board: View>: View {
         services.haptics.success()
         // Let the board celebrate, then the ad (if the rules allow one), then the buttons.
         try? await Task.sleep(nanoseconds: 1_200_000_000)
+        if director.wouldShowInterstitial(.levelWon, level: session.journeyLevel) { showsCurtain = true }
         let sawAd = await director.levelEnded(.levelWon, level: session.journeyLevel)
 
         var info = EndInfo(didWin: true, stars: stars, coins: coins, score: score, unlock: unlock)
@@ -781,6 +788,8 @@ struct RowhousePlayScreen<Board: View>: View {
         // Money rules: no forced ad for a revived level. A Classic run is long, so its end may show one (R01 B-011);
         // the 60 seconds after a rewarded ad still hold.
         if session.revives == 0 || session.mode == .endless {
+            let failTrigger: AdTrigger = session.mode == .endless ? .endlessGameOver : .levelFailed
+            if director.wouldShowInterstitial(failTrigger, level: session.journeyLevel) { showsCurtain = true }
             await director.levelEnded(session.mode == .endless ? .endlessGameOver : .levelFailed, level: session.journeyLevel)
         }
         note = nil

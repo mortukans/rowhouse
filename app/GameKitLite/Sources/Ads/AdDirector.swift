@@ -74,6 +74,16 @@ final class AdDirector: ObservableObject {
     /// For an endless game over, save the run first (Economy.recordEndlessRun).
     /// Returns true if an ad was really shown.
     @discardableResult
+    /// True when levelEnded would show an interstitial now (rules allow it and one is loaded). The game lays its
+    /// curtain before the ad covers the screen, so the board never flashes back when the ad closes (R01 B-021).
+    func wouldShowInterstitial(_ trigger: AdTrigger, level: Int?) -> Bool {
+        let context = makeContext(currentLevel: level)
+        guard case .show = AdPacer.interstitial(trigger: trigger, context: context, history: history, rules: config.values.ads) else {
+            return false
+        }
+        return ads.isReady(.interstitial)
+    }
+
     func levelEnded(_ trigger: AdTrigger, level: Int?) async -> Bool {
         let context = makeContext(currentLevel: level)
         history.clampFutureTimes(now: context.now)

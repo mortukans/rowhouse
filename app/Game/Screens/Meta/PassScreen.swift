@@ -131,7 +131,7 @@ struct PassScreen: View {
         ZStack(alignment: .topTrailing) {
             // The balloon is part of this picture: lifted 55 pt it floats beside the mayor at lantern height,
             // no longer behind the left end of the sign (R01 B-033, as in 06_SCREENS/28_pass_year).
-            MetaBackdrop(image: "bg_home_1_night", dim: 0.35, tint: RH.bg, offsetY: -55)
+            MetaBackdrop(image: "bg_home_1_night", dim: 0.35, tint: RH.bg, offsetY: PlayTopGap.extra > 0 ? -82 : -55)
 
             // Regular layout when it fits; compact (smaller mayor scene, tighter spacing) on short
             // screens such as the iPhone SE; scrolling only as a last resort (Display Zoom etc.).

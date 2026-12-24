@@ -126,3 +126,22 @@ fail -screen lost -level 23 -moves 6
 shop -screen shop
 subscription -screen pass
 settings -screen settings
+# ---------- R02 RETEST B: 06_SCREENS names also at 375 and 440 (same arguments as the 390 set) ----------
+# The launch screen is not in this list: review-capture.sh shoot_launch takes it with simctl (launch-screen.png).
+# 375 is shot twice: screens/375 and screens/375-xxxl (largest standard text size, XXXL_ARGS in the script).
+05_street -screen street -level 24 -coins 640
+07_play_cobble -screen play -level 23 -moves 8
+12_play_old_town -screen play -level 272 -moves 6
+14_street_party -screen party -level 23 -moves 5
+15_night -screen night -seed 77 -moves 24
+18_helper_sheet -screen helper -level 23 -moves 3
+20_revive_offer -screen revive -level 23 -moves 6
+21_lost -screen lost -level 23 -moves 6
+22_win -screen win -level 24 -stars 3
+23_classic_over -screen classicover -seed 77 -moves 40
+27_shop -screen shop
+28_pass_year -screen pass
+29_pass_month -screen passmonth
+30_settings -screen settings
+31_daily_gift -screen gift
+state-street-all-done -screen street -level 301

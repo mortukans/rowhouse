@@ -6,6 +6,7 @@
 #     app/Scripts/review-capture.sh
 #
 # Makes:  $OUT/screens/390, $OUT/screens/375, $OUT/screens/440   (PNG straight from simctl, not resized)
+#         $OUT/screens/375-xxxl (375 key set at the largest standard text size), <size>/launch-screen.png
 #         $OUT/video/NN-name.mp4                                    (one per UI test, on the 390 simulator)
 #         $OUT/logs/uitests.txt, console-raw.txt, ads-log.txt, performance-raw.txt, crashes/, capture.txt
 # Every step is tolerant: one failure does not stop the rest. Bash 3.2 (macOS) compatible.
@@ -23,7 +24,13 @@ test07AllMenus 07-all-menus.mp4
 test08Stress 08-stress.mp4
 test09AdsLog1to20 09-ads-log-levels-1-to-20.mp4
 test10ResultButtons 10-result-buttons-b003.mp4
+testA2WinPause A2-win-pause.mp4
+testA2WinKill A2-win-kill.mp4
+testA3ClassicKillAtOffer A3-classic-kill.mp4
+testA4StreetAndDailyKillAtOffer A4-street-daily-kill.mp4
 "
+# R02 RETEST B: the 375 key set again at the largest standard text size (screens/375-xxxl).
+XXXL_ARGS="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryXXXL"
 TEST_TARGET="RowhouseUITests"
 TEST_CLASS="ReviewTests"
 TEST_TIME_LIMIT=1900                      # seconds per UI test (xcodebuild allowance)
@@ -144,11 +151,14 @@ boot_sim() {
 }
 
 # ---------------------------------------------------------------- screenshots
-# shoot <udid> <folder> <section: main|key>
+# shoot <udid> <folder> <section: main|key> [extra launch arguments]
 # R02: pictures are taken by the UI test CaptureTests (XCUIApplication.launch brings the app to the front).
 # `simctl launch` left the app "inactive" on the review Mac, and sheets opened after launch never showed.
+# The extra arguments (e.g. $XXXL_ARGS) are added after every entry's own arguments; the folder can be any name
+# (screens/375-xxxl), its base name names the result bundle and the log.
 shoot() {
-  local udid="$1" dir="$2" section="$3" file args in_key="" wait_s list="" n=0
+  local udid="$1" dir="$2" section="$3" extra="${4:-}" file args in_key="" wait_s list="" n=0
+  mkdir -p "$dir"
   while read -r file args <&3; do
     case "$file" in
       "[key]") [ "$section" = "key" ] && in_key=1 || break; continue ;;
@@ -160,10 +170,11 @@ shoot() {
       *" -screen pass"*|*" -screen gift "*|*" -screen ad"*|*" -screen levelcard "*|*" -screen residentcard "*) wait_s=6 ;;
       *) wait_s=12 ;;
     esac
+    [ -n "$extra" ] && args="$args $extra"
     list="$list$file|$wait_s|$args;;"
     n=$((n + 1))
   done 3< "$SHOTS_FILE"
-  say "$n pictures for $dir via CaptureTests"
+  say "$n pictures for $dir via CaptureTests${extra:+ (extra arguments: $extra)}"
   mkdir -p "$LOGS/xcresult"
   local res="$LOGS/xcresult/capture-$(basename "$dir")-$$.xcresult"
   rm -rf "$res"
@@ -197,6 +208,32 @@ PY
   say "$(ls "$dir"/*.png 2>/dev/null | wc -l | tr -d ' ') pictures in $dir"
 }
 
+# shoot_launch <udid> <folder>   (R02 RETEST B: the launch screen)
+# CaptureTests cannot catch it (XCUIApplication.launch waits until the app is idle). Two cold starts with simctl:
+# a picture 0.3 s and 0.8 s after `simctl launch` returns. The larger PNG (more drawn, not a blank frame) is kept as
+# <folder>/launch-screen.png; both are kept in logs/launch-screen/ and the choice is written to capture.txt.
+shoot_launch() {
+  local udid="$1" dir="$2" size t keep="" best=0 bytes
+  size=$(basename "$dir")
+  mkdir -p "$LOGS/launch-screen" "$dir"
+  for t in 0.3 0.8; do
+    xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
+    sleep 2
+    xcrun simctl launch "$udid" "$BUNDLE_ID" < /dev/null > /dev/null 2>&1 || { fail "launch-screen launch $size"; continue; }
+    sleep "$t"
+    xcrun simctl io "$udid" screenshot "$LOGS/launch-screen/$size-${t}s.png" < /dev/null > /dev/null 2>&1 \
+      || { fail "launch-screen screenshot $size ${t}s"; continue; }
+    bytes=$(wc -c < "$LOGS/launch-screen/$size-${t}s.png" | tr -d ' ')
+    say "launch screen $size: picture ${t} s after simctl launch returned, $bytes bytes"
+    if [ "$bytes" -gt "$best" ]; then best=$bytes; keep=$t; fi
+  done
+  xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
+  if [ -n "$keep" ]; then
+    cp "$LOGS/launch-screen/$size-${keep}s.png" "$dir/launch-screen.png"
+    say "launch screen $size: kept the ${keep} s picture (larger file = more drawn) as $(basename "$dir")/launch-screen.png"
+  fi
+}
+
 # (never shut down all simulators: the machine may be shared)
 want() { [ "$PART" = all ] && return 0; case ",$PART," in *",$1,"*) return 0 ;; esac; return 1; }
 
@@ -207,6 +244,10 @@ for SIZE in 375 440; do
   if make_sim "$SIZE" "$LIST"; then
     boot_sim "$SIM_UDID"
     shoot "$SIM_UDID" "$OUT/screens/$SIZE" key
+    if [ "$SIZE" = 375 ]; then
+      shoot "$SIM_UDID" "$OUT/screens/375-xxxl" key "$XXXL_ARGS"
+    fi
+    shoot_launch "$SIM_UDID" "$OUT/screens/$SIZE"
     xcrun simctl shutdown "$SIM_UDID" > /dev/null 2>&1 || true
   else
     echo "No $SIZE simulator could be made on this runner (tried: $LIST)" > "$OUT/screens/$SIZE/NOT-CAPTURED.txt"
@@ -228,6 +269,7 @@ DEVICE_390="$SIM_DESC"
 boot_sim "$UDID"
 if want screens; then
   shoot "$UDID" "$OUT/screens/390" main
+  shoot_launch "$UDID" "$OUT/screens/390"
 elif [ "$PART" = smoke ]; then
   xcrun simctl launch "$UDID" "$BUNDLE_ID" -preview -screen street < /dev/null > /dev/null 2>&1 || fail "smoke launch"
   sleep 8
@@ -340,6 +382,9 @@ else
   grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" "$UITESTS_LOG" | sort -u > "$LOGS/uitests-summary.txt" || true
   # R02: the B-003 tries, B-005 consent order and B-027 Daily tab lines, for RETEST.md.
   grep -E "\[UITEST\] B-003 try|B-003 summary|B-005:|B-027:" "$UITESTS_LOG" > "$LOGS/r02-checks.txt" || true
+  # R02 RETEST A2-A4: one "[UITEST] R02-A<n> ...: PASS/FAIL (...)" line per check, plus the robot's endProbe lines.
+  grep -E "\[UITEST\] R02-A[0-9]" "$UITESTS_LOG" > "$LOGS/r02-retest-a.txt" || true
+  grep -F "endProbe" "$LOGS/console-raw.txt" > "$LOGS/r02-endprobe.txt" 2>/dev/null || true
   # The loop above runs in a subshell: check its results here.
   [ -s "$LOGS/uitest-failures.txt" ] && fail "UI tests failed: $(tr '\n' ' ' < "$LOGS/uitest-failures.txt")"
   for PAIR in $(echo "$TESTS" | awk 'NF==2{print $1":"$2}'); do

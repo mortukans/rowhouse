@@ -559,6 +559,380 @@ final class ReviewTests: XCTestCase {
         log("first \(what) seen after \(totalNexts) Next taps")
     }
 
+    // MARK: - R02 RETEST A2: win and pause in the same moment, win and kill
+
+    /// RETEST A2, first half. The robot wins and its winning drop posts the DEBUG pause probe at once
+    /// (`-endProbe pause`: RowhousePlayScreen calls its own pauseTapped(), as a player's tap in that moment).
+    /// Ten wins in a row: the win screen must come every time (a pause sheet is a FAIL: Resume is tapped so the run
+    /// goes on), Next is tapped and the next level number must show (HUD "Level N", or the Street's "Level N").
+    func testA2WinPause() {
+        launch(["-uitest", "-startLevel", "5", "-autoplay", "-endProbe", "pause", "-adlog"])
+        guard let first = waitForStreetLevel(timeout: 60), let startLevel = levelNumber(first.label) else {
+            verdict("R02-A2 win-pause", "FAIL (no 'Level N' button on the Street within 60 s)")
+            return
+        }
+        if startLevel != 5 { log("street shows '\(first.label)', expected Level 5; going on from there") }
+        sleep(1)
+        tap(first)
+        var level = startLevel
+        var passed = 0
+        var failed = 0
+        for round in 1...10 {
+            let check = "R02-A2 win-pause round \(round) (level \(level))"
+            var pauseSeen = false
+            var won = false
+            var retries = 0
+            var end = Date().addingTimeInterval(240)
+            while Date() < end {
+                if handleInterruptions(ads: true) { sleep(1); continue }
+                if find(["Next"]) != nil { won = true; break }
+                if find(["Resume"]) != nil || find(["Paused"], deep: true) != nil {
+                    if !pauseSeen { log("pause sheet on screen after the winning drop") }
+                    pauseSeen = true
+                    tapLabel(["Resume"], timeout: 3)
+                    sleep(1)
+                    continue
+                }
+                if let gotIt = find(["Got it"]) { tap(gotIt); sleep(1); continue }
+                // The robot can lose a level (not what this test is about): play it again.
+                if let endGame = find(["End game"]) {
+                    log("robot lost level \(level): End game, then Try again")
+                    tap(endGame)
+                    sleep(2)
+                    continue
+                }
+                if let again = find(["Try again"]) {
+                    retries += 1
+                    tap(again)
+                    end = Date().addingTimeInterval(240)
+                    sleep(2)
+                    continue
+                }
+                usleep(300_000)
+            }
+            guard won else {
+                failed += 1
+                verdict(check, "FAIL (no win screen within 240 s" + (pauseSeen ? "; a pause sheet was shown" : "") + ")")
+                break
+            }
+            sleep(1) // the win screen is seen on the video
+            tapLabel(["Next"], timeout: 5)
+            totalNexts += 1
+            let next = level + 1
+            let shown: String? = waitForLevelShown(next, timeout: 60)
+            var problems: [String] = []
+            if pauseSeen { problems.append("pause sheet was shown after the win (Resume tapped)") }
+            if shown == nil { problems.append("Level \(next) not shown within 60 s after Next") }
+            if retries > 0 { log("level \(level) needed \(retries) retries (robot lost)") }
+            if problems.isEmpty {
+                passed += 1
+                verdict(check, "PASS (win screen, then Level \(next) on the " + (shown ?? "?") + ")")
+            } else {
+                failed += 1
+                verdict(check, "FAIL (" + problems.joined(separator: "; ") + ")")
+            }
+            level = next
+        }
+        verdict("R02-A2 win-pause summary", (failed == 0 && passed == 10 ? "PASS" : "FAIL") + " (\(passed) of 10 passed, \(failed) failed)")
+    }
+
+    /// RETEST A2, second half. Three times: the robot wins a level and `-endProbe kill` ends the app 0.5 s after the
+    /// winning drop. The app is started again (no -startLevel, no robot): the Street must offer the NEXT level.
+    func testA2WinKill() {
+        var passed = 0
+        for round in 1...3 {
+            var arguments = ["-uitest", "-autoplay", "-endProbe", "kill", "-adlog"]
+            if round == 1 { arguments += ["-startLevel", "12"] }
+            if app.state != .notRunning && app.state != .unknown { app.terminate() }
+            launch(arguments)
+            guard let button = waitForStreetLevel(timeout: 60), let level = levelNumber(button.label) else {
+                verdict("R02-A2 win-kill round \(round)", "FAIL (no 'Level N' button on the Street within 60 s)")
+                continue
+            }
+            let check = "R02-A2 win-kill round \(round) (level \(level))"
+            sleep(1)
+            tap(button)
+            guard waitForAppToEnd(timeout: 120) else {
+                verdict(check, "FAIL (the app was still running 120 s after the level opened; no winning drop?)")
+                continue
+            }
+            sleep(2)
+            launch(["-uitest", "-adlog"])
+            guard let after = waitForStreetLevel(timeout: 60) else {
+                verdict(check, "FAIL (no 'Level N' button on the Street after the relaunch)")
+                continue
+            }
+            let offered: Int? = levelNumber(after.label)
+            if offered == level + 1 {
+                passed += 1
+                verdict(check, "PASS (after the kill the Street offers '\(after.label)')")
+            } else {
+                verdict(check, "FAIL (after the kill the Street offers '\(after.label)', expected Level \(level + 1): the win was lost)")
+            }
+            sleep(3) // the Street is seen on the video
+        }
+        verdict("R02-A2 win-kill summary", (passed == 3 ? "PASS" : "FAIL") + " (\(passed) of 3 passed)")
+    }
+
+    // MARK: - R02 RETEST A3: Classic, kill at the offer
+
+    /// RETEST A3. Classic with bad play until "No room left", the app is killed at the offer and started again (no
+    /// robot): Classic must open on the same offer. End game, read Best; Classic again must be a fresh board (the
+    /// run was booked once and is closed).
+    func testA3ClassicKillAtOffer() {
+        launch(["-uitest", "-startLevel", "30", "-autoplayBad", "-adlog"])
+        guard waitForStreet(timeout: 60) else {
+            verdict("R02-A3 classic", "FAIL (no Street within 60 s)")
+            return
+        }
+        let cardBefore: String = find(["Classic"])?.label ?? "?"
+        log("Classic card before: '\(cardBefore)'")
+        guard tapLabel(["Classic"], timeout: 10) else {
+            verdict("R02-A3 classic", "FAIL (no Classic button)")
+            return
+        }
+        guard waitForNoRoom(timeout: 420) else {
+            verdict("R02-A3 classic", "FAIL (no 'No room left' within 420 s of bad play)")
+            return
+        }
+        sleep(2)
+        let scoreBefore: String? = offerScore()
+        log("offer score before the kill: \(scoreBefore ?? "not read")")
+        log("kill the app at the offer")
+        app.terminate()
+        sleep(2)
+        launch(["-uitest", "-adlog"])
+        guard waitForStreet(timeout: 60), tapLabel(["Classic"], timeout: 10) else {
+            verdict("R02-A3 classic offer after kill", "FAIL (could not open Classic after the relaunch)")
+            return
+        }
+        let offerBack: Bool = waitForNoRoom(timeout: 20)
+        sleep(1)
+        let scoreAfter: String? = offerBack ? offerScore() : nil
+        if !offerBack {
+            verdict("R02-A3 classic offer after kill", "FAIL (Classic opened without 'No room left')")
+        } else if let a = scoreBefore, let b = scoreAfter, digits(a) != digits(b) {
+            verdict("R02-A3 classic offer after kill", "FAIL (offer is back but the score differs: \(a) before, \(b) after)")
+        } else {
+            verdict("R02-A3 classic offer after kill",
+                    "PASS (same offer; score \(scoreBefore ?? "?") before, \(scoreAfter ?? "?") after)")
+        }
+        guard offerBack else {
+            backToStreet()
+            return
+        }
+        sleep(2)
+        tapLabel(["End game"], timeout: 10)
+        var result = false
+        let end = Date().addingTimeInterval(90)
+        while Date() < end {
+            if find(["Play again"]) != nil { result = true; break }
+            handleInterruptions(ads: true)
+            usleep(500_000)
+        }
+        let resultBest: String? = labelStarting("Best ")
+        let resultScore: String? = labelStarting("Score ")
+        log("Classic result: \(result ? "shown" : "NOT shown within 90 s"), \(resultScore ?? "score ?"), \(resultBest ?? "best ?")")
+        sleep(3) // the result is seen on the video
+        tapLabel(["Street"], timeout: 10)
+        guard waitForStreet(timeout: 30) else {
+            verdict("R02-A3 score booked once", "FAIL (no Street after the Classic result)")
+            return
+        }
+        let cardAfter: String = find(["Classic"])?.label ?? "?"
+        log("Classic card after: '\(cardAfter)'")
+        tapLabel(["Classic"], timeout: 10)
+        sleep(6)
+        let offerAgain: Bool = find(["End game"]) != nil || find(["No room left"], deep: true) != nil
+        let freshScore: String? = labelStarting("Score ")
+        let bestMatches: Bool = {
+            guard let best = resultBest.flatMap({ self.digits($0) }) else { return true }
+            guard cardAfter.contains("Best"),
+                  let card = cardAfter.components(separatedBy: "Best").last.flatMap({ self.digits($0) }) else { return true }
+            return best == card
+        }()
+        if !offerAgain && bestMatches {
+            verdict("R02-A3 score booked once",
+                    "PASS (fresh board, \(freshScore ?? "score ?"); result \(resultBest ?? "best ?"); card '\(cardAfter)', before '\(cardBefore)')")
+        } else {
+            var problems: [String] = []
+            if offerAgain { problems.append("the offer came back after End game") }
+            if !bestMatches { problems.append("Street card '\(cardAfter)' does not match result \(resultBest ?? "?")") }
+            verdict("R02-A3 score booked once", "FAIL (" + problems.joined(separator: "; ") + ")")
+        }
+        backToStreet()
+    }
+
+    // MARK: - R02 RETEST A4: street level and Daily, kill at the offer, then Make room
+
+    /// RETEST A4. The same as A3 on street level 40 and on the Daily Block: bad play to "No room left", kill, start
+    /// again (no robot), the same offer must show; then "Make room" with coins (the ad if coins are short) and the
+    /// board must come back with the offer gone. The robot is off after the relaunch, so play does not go on.
+    func testA4StreetAndDailyKillAtOffer() {
+        killAtOffer("R02-A4 street", robot: ["-uitest", "-startLevel", "40", "-autoplayBad", "-adlog"]) {
+            self.tapStreetLevel(40, timeout: 60)
+        }
+        killAtOffer("R02-A4 daily", robot: ["-uitest", "-autoplayBad", "-adlog"]) {
+            guard self.waitForStreet(timeout: 60), self.tapLabel(["Daily Block"], timeout: 10),
+                  let play = self.waitFor(["Play today", "Play it again"], timeout: 10) else { return false }
+            sleep(1)
+            return self.tap(play)
+        }
+    }
+
+    private func killAtOffer(_ check: String, robot: [String], openBoard: () -> Bool) {
+        log(check + ": start")
+        if app.state != .notRunning && app.state != .unknown { app.terminate() }
+        launch(robot)
+        guard openBoard() else {
+            verdict(check + " offer after kill", "FAIL (could not open the board)")
+            return
+        }
+        guard waitForNoRoom(timeout: 420) else {
+            verdict(check + " offer after kill", "FAIL (no 'No room left' within 420 s of bad play)")
+            backToStreet()
+            return
+        }
+        sleep(2)
+        let before: String? = offerScore()
+        log("kill the app at the offer (\(before.map { "score " + $0 } ?? "goals left"))")
+        app.terminate()
+        sleep(2)
+        launch(["-uitest", "-adlog"])
+        guard openBoard() else {
+            verdict(check + " offer after kill", "FAIL (could not open the board after the relaunch)")
+            return
+        }
+        guard waitForNoRoom(timeout: 20) else {
+            verdict(check + " offer after kill", "FAIL (the board opened without 'No room left')")
+            sleep(3)
+            backToStreet()
+            return
+        }
+        verdict(check + " offer after kill", "PASS (the same offer is back after the kill)")
+        sleep(3) // the offer is seen on the video
+
+        let coinPredicate = NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS[c] %@", "Make room, ", "coin")
+        let coinButton = app.buttons.matching(coinPredicate).firstMatch
+        var how = ""
+        if coinButton.exists && coinButton.isEnabled {
+            how = "coins ('\(coinButton.label)')"
+            tap(coinButton)
+        } else if let hundred = find(["100"]), hundred.isEnabled {
+            how = "coins ('100')"
+            tap(hundred)
+        } else if let ad = find(["Make room, Watch an ad"]) {
+            log("coin button missing or disabled (not enough coins?): Make room with the ad")
+            how = "the rewarded ad"
+            tap(ad)
+            holdAdsUntil = Date().addingTimeInterval(30)
+            closeAd(timeout: 70)
+        } else {
+            verdict(check + " make room", "FAIL (no Make room button: coins disabled and no ad)")
+            tapLabel(["End game"], timeout: 5, quiet: true)
+            return
+        }
+        var boardBack = false
+        let end = Date().addingTimeInterval(40)
+        while Date() < end {
+            if handleInterruptions(ads: true) { sleep(1); continue }
+            let offerGone: Bool = find(["End game"]) == nil && find(["No room left"], deep: true) == nil
+            if offerGone && find(["Pause"], ids: ["pause"]) != nil {
+                boardBack = true
+                break
+            }
+            sleep(1)
+        }
+        verdict(check + " make room", boardBack
+                ? "PASS (made room with \(how): board back, offer gone; robot is off after the relaunch)"
+                : "FAIL (made room with \(how), but the offer or no board after 40 s)")
+        sleep(4) // the board is seen on the video
+        backToStreet()
+    }
+
+    // MARK: - R02 helpers
+
+    /// `[UITEST] R02-A<n> <check>: PASS/FAIL (...)` exactly (review-capture.sh greps it), plus the usual timed line.
+    private func verdict(_ check: String, _ result: String) {
+        print("[UITEST] " + check + ": " + result)
+        log(check + ": " + result)
+    }
+
+    /// 13 from "Level 13" or "Level 13, Hard".
+    private func levelNumber(_ label: String) -> Int? {
+        guard label.hasPrefix("Level ") else { return nil }
+        let number = label.dropFirst(6).prefix(while: { $0.isNumber })
+        return Int(number)
+    }
+
+    /// The digits of a text ("12,430" -> 12430), nil when there are none.
+    private func digits(_ text: String) -> Int? {
+        let only = text.filter { $0.isNumber }
+        return only.isEmpty ? nil : Int(only)
+    }
+
+    /// The first element of any kind whose label starts with `prefix` ("Score ", "Best ").
+    private func labelStarting(_ prefix: String) -> String? {
+        let element = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        return element.exists ? element.label : nil
+    }
+
+    /// The score on the "No room left" sheet (its "Score" text and the number after it), else the HUD's "Score N".
+    private func offerScore() -> String? {
+        let texts: [String] = app.staticTexts.allElementsBoundByIndex.prefix(80).map { $0.label }
+        if let index = texts.firstIndex(of: "Score"), index + 1 < texts.count, digits(texts[index + 1]) != nil {
+            return texts[index + 1]
+        }
+        return labelStarting("Score ")
+    }
+
+    /// Waits until level `level` is on screen: the board's "Level N" tag (HUD) or the Street's "Level N" button.
+    /// Answers questions, closes ads and rule cards meanwhile. Returns "board" or "Street", nil on time out.
+    private func waitForLevelShown(_ level: Int, timeout: TimeInterval) -> String? {
+        let tag = NSPredicate(format: "label == %@", "Level \(level)")
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if app.staticTexts.matching(tag).firstMatch.exists { return "board" }
+            if let street = streetLevelButton(), levelNumber(street.label) == level { return "Street" }
+            if handleInterruptions(ads: true) { sleep(1); continue }
+            if let gotIt = find(["Got it"]) { tap(gotIt) }
+            usleep(500_000)
+        }
+        return nil
+    }
+
+    /// Waits for the app to leave the foreground (the `-endProbe kill` exit). Rule cards are closed and a lost level is
+    /// played again meanwhile (the clock starts again then). True once the app is not running.
+    private func waitForAppToEnd(timeout: TimeInterval) -> Bool {
+        var end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if app.state != .runningForeground {
+                log("app state after the win: \(app.state.rawValue) (1 = not running)")
+                if app.state == .notRunning { return true }
+                // Left the foreground but still alive: give the exit a few more seconds.
+                let grace = Date().addingTimeInterval(5)
+                while Date() < grace {
+                    if app.state == .notRunning { return true }
+                    sleep(1)
+                }
+                return false
+            }
+            if let gotIt = find(["Got it"]) { tap(gotIt) }
+            if let endGame = find(["End game"]) {
+                log("robot lost the level: End game, then Try again")
+                tap(endGame)
+            }
+            if let again = find(["Try again"]) {
+                tap(again)
+                end = Date().addingTimeInterval(timeout)
+            }
+            if app.state == .runningForeground { handleInterruptions(ads: true) }
+            usleep(500_000)
+        }
+        return false
+    }
+
     // MARK: - Driving
 
     /// Plays the journey for up to `seconds`: closes ads and system alerts, taps the first of `advance` that is shown,
