@@ -42,6 +42,13 @@ struct RemoteConfigValues: Codable, Equatable {
     /// The consent form and the tracking question come after this level is finished, just before ads can start.
     var consentAfterLevel: Int = 3
 
+    /// R01 B-006: the consent questions are due once `consentAfterLevel` games are finished, counted as street
+    /// progress, Daily Blocks won or Classic runs ended, whichever is highest. Used by GameServices.
+    func isConsentDue(progressLevel: Int, dailyBlocksDone: Int, classicRunsDone: Int) -> Bool {
+        let played: Int = max(progressLevel, max(dailyBlocksDone, classicRunsDone))
+        return played >= consentAfterLevel
+    }
+
     func sanitised() -> RemoteConfigValues {
         var copy = self
         copy.ads = copy.ads.sanitised()

@@ -27,6 +27,8 @@ struct RowhouseShell: View {
     @State private var showsSettings = false
     @State private var showsHowToPlay = false
     @State private var showsPass = false
+    /// The Street's gift sheet or level card is open (R03 B-058).
+    @State private var streetSheetOpen = false
     @State private var passPlan: RHPassPlan = .yearly
     @State private var isBusy = false
     @State private var note: String?
@@ -135,6 +137,8 @@ struct RowhouseShell: View {
     private var isInGameRoute: Bool {
         // Also no app-open ad over the pass screen or the settings (R01 B-058).
         if showsHowToPlay || showsPass || showsSettings { return true }
+        // R03 B-058: nor over the Street's daily gift sheet or a level card.
+        if streetSheetOpen, case .tabs = route, tab == .street { return true }
         switch route {
         case .onboarding, .restart, .play:
             return true
@@ -500,7 +504,8 @@ struct RowhouseShell: View {
             onGiftTake: { takeGift() },
             onGiftWatchAd: { watchGiftAd() },
             // One sign on screen while Settings is open (R01 B-036).
-            hidesStreetSign: showsSettings
+            hidesStreetSign: showsSettings,
+            onSheetOpenChange: { open in streetSheetOpen = open }
         )
     }
 

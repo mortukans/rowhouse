@@ -137,6 +137,8 @@ targets:
       # The save format of open (and lost) games, for the R02 saving-rule tests. Foundation + Game/Rules only;
       # if it ever needs app code, take it out here and test RowhouseProgress through the app instead.
       - path: Game/App/RowhouseProgress.swift
+      # Foundation only: the preloaded-ad slot, for the R01-02 / B-023 expiry and reload tests.
+      - path: GameKitLite/Sources/Ads/AdSlot.swift
       - path: GameTests
       - path: Resources/levels.json
         buildPhase: resources

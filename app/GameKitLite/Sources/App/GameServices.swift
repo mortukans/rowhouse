@@ -143,17 +143,22 @@ final class GameServices: ObservableObject {
     /// The consent questions come once the player has finished `consentAfterLevel`, before the first ad is possible.
     /// True when askConsentIfDue would really ask (or try to). Lets a result screen leave at once otherwise.
     func isConsentDue(currentLevel: Int?) -> Bool {
-        let played = max(director.progressLevel(currentLevel: currentLevel),
-                         save.data.dailyDoneKeys.count, save.data.endlessRunsFinished)
-        return played >= config.values.consentAfterLevel && consent.needsFlow
+        return enoughGamesForConsent(currentLevel: currentLevel) && consent.needsFlow
     }
 
     func askConsentIfDue(currentLevel: Int?) async {
-        // Daily Blocks and Classic runs count too, or those players are never asked and see no ads (R01 B-006).
-        let played = max(director.progressLevel(currentLevel: currentLevel),
-                         save.data.dailyDoneKeys.count, save.data.endlessRunsFinished)
-        guard played >= config.values.consentAfterLevel else { return }
+        guard enoughGamesForConsent(currentLevel: currentLevel) else { return }
         await consent.runFlowIfNeeded()
+    }
+
+    /// Daily Blocks and Classic runs count too, or those players are never asked and see no ads (R01 B-006).
+    /// The rule itself is RemoteConfigValues.isConsentDue (unit-tested in RowhouseR03MoreTests).
+    private func enoughGamesForConsent(currentLevel: Int?) -> Bool {
+        return config.values.isConsentDue(
+            progressLevel: director.progressLevel(currentLevel: currentLevel),
+            dailyBlocksDone: save.data.dailyDoneKeys.count,
+            classicRunsDone: save.data.endlessRunsFinished
+        )
     }
 
     /// Use this for every rewarded button. It asks for consent first if that has not happened yet.

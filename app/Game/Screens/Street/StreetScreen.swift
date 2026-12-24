@@ -42,6 +42,8 @@ struct StreetScreen: View {
     let onGiftWatchAd: () -> Void
     /// The shell's Settings sheet is open: its own sign takes the place of the street sign (R01 B-036, 375 x 667).
     let hidesStreetSign: Bool
+    /// The gift sheet or a level card is open (or closed again): no app-open ad over them (R03 B-058).
+    let onSheetOpenChange: (Bool) -> Void
 
     @State private var worldInView: Int
     @State private var cardLevel: Int? = nil
@@ -58,8 +60,10 @@ struct StreetScreen: View {
          onPass: @escaping () -> Void,
          onGiftTake: @escaping () -> Void,
          onGiftWatchAd: @escaping () -> Void,
-         hidesStreetSign: Bool = false) {
+         hidesStreetSign: Bool = false,
+         onSheetOpenChange: @escaping (Bool) -> Void = { _ in }) {
         self.model = model
+        self.onSheetOpenChange = onSheetOpenChange
         self.hidesStreetSign = hidesStreetSign
         self._tab = tab
         self.cardFor = cardFor
@@ -126,6 +130,10 @@ struct StreetScreen: View {
             // The shell grants the gift (also after the ad) and clears giftAvailable; the sheet goes with it.
             if !available { showGift = false }
         }
+        .onChange(of: cardLevel != nil || showGift, initial: true) { _, open in
+            onSheetOpenChange(open)
+        }
+        .onDisappear { onSheetOpenChange(false) }
     }
 
     // MARK: - Street strip
