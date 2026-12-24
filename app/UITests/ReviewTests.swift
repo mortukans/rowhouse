@@ -247,7 +247,9 @@ final class ReviewTests: XCTestCase {
         log(over ? "Classic game over" : "Classic: no game over within 240 s")
         sleep(5)
         tapLabel(["Street", "Back to street", "Home"], timeout: 10)
-        sleep(3)
+        // Classic runs count for consent (R01 B-006): the questions may come now, after the result (B-005).
+        drive(seconds: 20, advance: consentRejectLabels, playStreetLevel: false)
+        log(waitForStreet(timeout: 10) ? "N-01: street after Classic result: ok" : "N-01: no street after Classic result")
     }
 
     // MARK: 07 all menus
