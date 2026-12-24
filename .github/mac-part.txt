@@ -1,1 +1,1 @@
-videos+perf test06Modes test07AllMenus test08Stress test09AdsLog1to20 test10ResultButtons
+tests+screens+videos test01FirstStart test02AdsLevels4to8 test03NewRules test04HardLevel test05FailAndRevive testA2WinPause testA2WinKill testA3ClassicKillAtOffer testA4StreetAndDailyKillAtOffer
