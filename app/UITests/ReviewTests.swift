@@ -577,8 +577,12 @@ final class ReviewTests: XCTestCase {
         var level = startLevel
         var passed = 0
         var failed = 0
-        for round in 1...10 {
-            let check = "R02-A2 win-pause round \(round) (level \(level))"
+        var skipped = 0
+        var round = 0
+        while passed + failed < 10 {
+            round += 1
+            if round > 14 { break }
+            let check = "R02-A2 win-pause round \(passed + failed + 1) (level \(level))"
             var pauseSeen = false
             var won = false
             var retries = 0
@@ -611,9 +615,24 @@ final class ReviewTests: XCTestCase {
                 usleep(300_000)
             }
             guard won else {
-                failed += 1
-                verdict(check, "FAIL (no win screen within 240 s" + (pauseSeen ? "; a pause sheet was shown" : "") + ")")
-                break
+                if pauseSeen {
+                    failed += 1
+                    verdict(check, "FAIL (no win screen within 240 s; a pause sheet was shown)")
+                    break
+                }
+                // The robot was only slow (it places a house every ~4.5 s and some goals take it longer): not what
+                // this test checks. Start the next level fresh and go on; the round is not counted.
+                log("robot did not finish level \(level) within 240 s (no pause sheet): skipped, starting Level \(level + 1)")
+                skipped += 1
+                if skipped > 4 { break }
+                level += 1
+                app.terminate()
+                sleep(2)
+                launch(["-uitest", "-startLevel", "\(level)", "-autoplay", "-endProbe", "pause", "-adlog"])
+                guard let button = waitForStreetLevel(timeout: 60) else { break }
+                sleep(1)
+                tap(button)
+                continue
             }
             sleep(1) // the win screen is seen on the video
             tapLabel(["Next"], timeout: 5)
@@ -633,7 +652,7 @@ final class ReviewTests: XCTestCase {
             }
             level = next
         }
-        verdict("R02-A2 win-pause summary", (failed == 0 && passed == 10 ? "PASS" : "FAIL") + " (\(passed) of 10 passed, \(failed) failed)")
+        verdict("R02-A2 win-pause summary", (failed == 0 && passed == 10 ? "PASS" : "FAIL") + " (\(passed) of 10 passed, \(failed) failed, \(skipped) levels skipped: robot too slow)")
     }
 
     /// RETEST A2, second half. Three times: the robot wins a level and `-endProbe kill` ends the app 0.5 s after the
@@ -880,7 +899,16 @@ final class ReviewTests: XCTestCase {
 
     /// The score on the "No room left" sheet (its "Score" text and the number after it), else the HUD's "Score N".
     private func offerScore() -> String? {
-        let texts: [String] = app.staticTexts.allElementsBoundByIndex.prefix(80).map { $0.label }
+        // One snapshot of the tree: reading elements by index failed when the sheet redrew between the count and
+        // the read ("No matches found for Element at index 16").
+        var texts: [String] = []
+        if let snapshot = try? app.snapshot() {
+            func walk(_ node: XCUIElementSnapshot) {
+                if node.elementType == .staticText { texts.append(node.label) }
+                node.children.forEach(walk)
+            }
+            walk(snapshot)
+        }
         if let index = texts.firstIndex(of: "Score"), index + 1 < texts.count, digits(texts[index + 1]) != nil {
             return texts[index + 1]
         }
