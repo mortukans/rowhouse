@@ -83,6 +83,40 @@ struct RowhousePlayScreen<Board: View>: View {
         self.retry = retry
         self.restart = restart
         self.goHome = goHome
+        #if DEBUG
+        // -preview pictures (R02): the card is the screen's starting state. Opened later from a task it was reset
+        // to "no card" right after it was drawn, so the pictures had no cards.
+        if let wanted = PreviewRouter.playExtra(for: session) {
+            switch wanted {
+            case .pause:
+                _overlay = State(initialValue: .paused)
+            case .helper(let key):
+                _overlay = State(initialValue: .helper(key))
+            case .twist(let key):
+                _overlay = State(initialValue: .twist(key))
+            case .revive(let score, let goals):
+                RowhousePlayStats.goalsLeft = goals
+                session.reportFail(score: score)
+                _overlay = State(initialValue: .reviveOffer)
+            case .lost(let goals):
+                RowhousePlayStats.goalsLeft = goals
+                _overlay = State(initialValue: .result(EndInfo(didWin: false, stars: 0, coins: 0, score: 0)))
+            case .win(let stars, let coins, let houses):
+                var info = EndInfo(didWin: true, stars: stars, coins: coins, score: 0)
+                info.housesPlaced = houses
+                info.unlock = RowhousePlayScreen.previewUnlock(level: session.level)
+                _overlay = State(initialValue: .result(info))
+            case .classicOver(let score, let best, let lines, let parties, let houses, let coins):
+                var info = EndInfo(didWin: false, stars: 0, coins: coins, score: score)
+                info.best = best
+                info.isNewBest = true
+                info.parties = parties
+                info.linesLit = lines
+                info.housesPlaced = houses
+                _overlay = State(initialValue: .result(info))
+            }
+        }
+        #endif
     }
 
     /// The board stops for overlays, for ads and when the app is not in front.
@@ -90,15 +124,12 @@ struct RowhousePlayScreen<Board: View>: View {
         #if DEBUG
         // -preview captures: apps started by `simctl launch` on the review Mac can stay "inactive" for SwiftUI,
         // which froze every board after its first frames (R02 capture diag). Captures only; play is unchanged.
-        if PreviewRouter.launch != nil { return overlay != .none || director.isShowingAd }
+        if PreviewRouter.launch != nil { return director.isShowingAd }
         #endif
         return overlay != .none || director.isShowingAd || scenePhase != .active
     }
 
     var body: some View {
-        #if DEBUG
-        let _ = PreviewRouter.launch != nil ? NSLog("[DIAG] body overlay=%@", overlayName) : ()
-        #endif
         GeometryReader { geometry in
             // Fixed when the screen opens, so buying "Remove ads" in the middle of a level moves nothing.
             let reserved: CGFloat = bannerHeight ?? director.reservedBannerHeight(width: geometry.size.width)
@@ -505,17 +536,12 @@ struct RowhousePlayScreen<Board: View>: View {
     /// Runs as the view's own `.task` (R02): an unstructured Task wrote the card into a screen that was no longer
     /// the one shown, so the preview pictures had no cards.
     private func runPreview() async {
-        let found = PreviewRouter.playExtra(for: session)
-        NSLog("[DIAG] runPreview start wanted=%@", String(describing: found))
-        guard let wanted = found else { return }
+        guard let wanted = PreviewRouter.playExtra(for: session) else { return }
         do {
             try await Task.sleep(nanoseconds: 3_500_000_000)
         } catch {
-            NSLog("[DIAG] runPreview cancelled")
             return
         }
-        NSLog("[DIAG] runPreview fire overlay=%@ leaving=%@ busy=%@ report=%@", overlayName, String(isLeaving), String(isBusy), String(describing: session.report))
-        defer { NSLog("[DIAG] runPreview set overlay=%@", overlayName) }
         do {
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
@@ -714,6 +740,11 @@ struct RowhousePlayScreen<Board: View>: View {
     }
 
     private func unlockFor(level: Int) -> WinUnlock? {
+        return RowhousePlayScreen.previewUnlock(level: level)
+    }
+
+    /// The resident or landmark a first win on this plot brings (also used by the -preview pictures).
+    static func previewUnlock(level: Int) -> WinUnlock? {
         if let resident = RHTown.residents.first(where: { $0.moveInLevel == level }) {
             return .resident(name: resident.name, portrait: resident.portrait)
         }
