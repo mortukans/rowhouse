@@ -96,6 +96,9 @@ struct RowhousePlayScreen<Board: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = PreviewRouter.launch != nil ? NSLog("[DIAG] body overlay=%@", overlayName) : ()
+        #endif
         GeometryReader { geometry in
             // Fixed when the screen opens, so buying "Remove ads" in the middle of a level moves nothing.
             let reserved: CGFloat = bannerHeight ?? director.reservedBannerHeight(width: geometry.size.width)
@@ -502,12 +505,17 @@ struct RowhousePlayScreen<Board: View>: View {
     /// Runs as the view's own `.task` (R02): an unstructured Task wrote the card into a screen that was no longer
     /// the one shown, so the preview pictures had no cards.
     private func runPreview() async {
-        guard let wanted = PreviewRouter.playExtra(for: session) else { return }
+        let found = PreviewRouter.playExtra(for: session)
+        NSLog("[DIAG] runPreview start wanted=%@", String(describing: found))
+        guard let wanted = found else { return }
         do {
             try await Task.sleep(nanoseconds: 3_500_000_000)
         } catch {
+            NSLog("[DIAG] runPreview cancelled")
             return
         }
+        NSLog("[DIAG] runPreview fire overlay=%@ leaving=%@ busy=%@ report=%@", overlayName, String(isLeaving), String(isBusy), String(describing: session.report))
+        defer { NSLog("[DIAG] runPreview set overlay=%@", overlayName) }
         do {
             guard overlay == .none, !isLeaving else { return }
             switch wanted {
