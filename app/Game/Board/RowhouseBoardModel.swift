@@ -142,6 +142,9 @@ final class RowhouseBoardModel: ObservableObject {
                 // Only a helper was used so far: this attempt has not been counted yet.
                 attempt = session.mode == .daily ? progress.dailyAttempts[day] ?? 0 : progress.attempts[session.level] ?? 0
                 isAttemptCounted = session.mode == .endless
+                // R03 B-043: the board as it was dealt, so a second leave before the first drop still keeps the
+                // New set / Crane (saveOpenGame keeps a board that differs from its deal).
+                dealtState = RowhouseEngine.newGame(level, attempt: attempt)
             }
             show(level, state: saved)
             if saved.over == 1 {

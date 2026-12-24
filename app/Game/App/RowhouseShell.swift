@@ -532,6 +532,8 @@ struct RowhouseShell: View {
     }
 
     private func takeGift() {
+        // R03 B-009: while the gift ad is starting, "Take" pays nothing (the ad pays once it is watched).
+        guard !isBusy else { return }
         if payGift() > 0 {
             services.audio.play(.coin)
             show(RHText.string("gift.tomorrow"))
