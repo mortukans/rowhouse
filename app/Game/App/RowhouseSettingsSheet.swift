@@ -55,7 +55,7 @@ struct RowhouseSettingsSheet: View {
 
     /// Phones without a notch (375 x 667). The panel is centred, so every point taken off the card lifts its
     /// bottom edge by half a point: shorter rows and grid gaps keep it clear of the tab icons (R02 N-R02-1).
-    private var isSmallPhone: Bool { PlayTopGap.extra > 0 }
+    private var isSmallPhone: Bool { SmallPhone.isSmall }
 
     var body: some View {
         Sheet(title: RHText.string("set.title"), signColor: .blue, onClose: onClose) {
@@ -89,19 +89,19 @@ struct RowhouseSettingsSheet: View {
                         button(RHText.string("pass.restore"), action: onRestore) // half width: the short word
                     }
                 }
-                .padding(.top, PlayTopGap.extra > 0 ? 10 : 18)
+                .padding(.top, SmallPhone.isSmall ? 10 : 18)
 
                 if restoreIsAlone {
                     // An odd count would leave Restore half-width on its own row: full width, full words (R01 B-049).
                     button(RHText.string("set.restore"), action: onRestore)
-                        .padding(.top, PlayTopGap.extra > 0 ? 8 : 12)
+                        .padding(.top, SmallPhone.isSmall ? 8 : 12)
                 }
 
                 // Phones without a notch (375 x 667): the card ends above the tab bar's icons (R02 N-R02-1).
                 Text(RHText.string("set.version", ["n": version]))
                     .font(RH.font(14, .semibold))
                     .foregroundColor(RH.inkSoft)
-                    .padding(.top, PlayTopGap.extra > 0 ? 6 : 16)
+                    .padding(.top, SmallPhone.isSmall ? 6 : 16)
             }
         }
     }

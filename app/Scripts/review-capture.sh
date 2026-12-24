@@ -28,6 +28,7 @@ testA2WinPause A2-win-pause.mp4
 testA2WinKill A2-win-kill.mp4
 testA3ClassicKillAtOffer A3-classic-kill.mp4
 testA4StreetAndDailyKillAtOffer A4-street-daily-kill.mp4
+testR03ReplayCard R03-replay-card.mp4
 "
 # R02 RETEST B: the 375 key set again at the largest standard text size (screens/375-xxxl).
 XXXL_ARGS="-UIPreferredContentSizeCategoryName UICTContentSizeCategoryXXXL"

@@ -1068,8 +1068,11 @@ final class ReviewTests: XCTestCase {
         let rewardEnd = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS[c] 'Reward granted'")).firstMatch.exists
         if adCloseTries > 3, rewardEnd {
-            log("closing an ad: try \(adCloseTries), tapping the top-right x by position")
-            app.coordinate(withNormalizedOffset: CGVector(dx: adCloseTries % 2 == 0 ? 0.94 : 0.93, dy: 0.035)).tap()
+            // R03 video: the chip's x is drawn at about 94 % across and 8 % down (not 3.5 %). Walk a small grid round it.
+            let spots: [(CGFloat, CGFloat)] = [(0.94, 0.083), (0.935, 0.075), (0.945, 0.09), (0.93, 0.083), (0.95, 0.07), (0.94, 0.06)]
+            let spot = spots[(adCloseTries - 4) % spots.count]
+            log("closing an ad: try \(adCloseTries), tapping the chip x at \(spot.0), \(spot.1)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: spot.0, dy: spot.1)).tap()
             return true
         }
         // One snapshot of the tree (reading ad buttons one by one failed when the ad redrew in between).

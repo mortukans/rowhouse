@@ -14,6 +14,12 @@ enum PlayTopGap {
     }
 }
 
+/// Phones with a 667-point screen (iPhone SE / 8). Their 20-point status bar is not under 20, so
+/// `PlayTopGap.extra` never fires there; size checks for the SE use this instead (N-R02-1).
+enum SmallPhone {
+    static var isSmall: Bool { UIScreen.main.bounds.height < 700 }
+}
+
 // MARK: - Top bar
 
 /// Empty 56 points for the shell's pause button, the cream card with the level sign, stars and goals
