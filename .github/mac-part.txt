@@ -1,1 +1,1 @@
-videos testA2WinPause testA3ClassicKillAtOffer testA4StreetAndDailyKillAtOffer test10ResultButtons test06Modes
+videos+perf test07AllMenus test08Stress test09AdsLog1to20
