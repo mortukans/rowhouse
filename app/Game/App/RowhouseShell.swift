@@ -21,6 +21,9 @@ struct RowhouseShell: View {
     @Environment(\.openURL) private var openURL
     @State private var route: Route = .splash
     @State private var tab: RHTab = .street
+    #if DEBUG
+    @State private var previewSheetDone = false
+    #endif
     @State private var showsSettings = false
     @State private var showsHowToPlay = false
     @State private var showsPass = false
@@ -68,8 +71,13 @@ struct RowhouseShell: View {
             RH.bg.ignoresSafeArea()
             screen
             #if DEBUG
-            if isTabsRoute, let sheet = PreviewRouter.launch?.sheet {
-                PreviewSheetLayer(sheet: sheet)
+            if isTabsRoute, !previewSheetDone, let sheet = PreviewRouter.launch?.sheet {
+                // R02 N-R02-5: the preview level card plays the level for real (test09's replay), and once used
+                // it does not come back over the Street after the level.
+                PreviewSheetLayer(sheet: sheet, onPlayLevel: { level in
+                    previewSheetDone = true
+                    playLevel(level)
+                }, onDone: { previewSheetDone = true })
                     .zIndex(15)
             }
             #endif
@@ -249,6 +257,9 @@ struct RowhouseShell: View {
                 goHome: {
                     logResultRoute("goHome")
                     RowhouseTrySkin.current = nil
+                    // Every "Back to street" button says where it goes: the Street tab, also from a Daily board
+                    // opened on the Daily tab (R02 N-R02-4).
+                    tab = .street
                     route = .tabs
                 }
             )

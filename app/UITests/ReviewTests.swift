@@ -481,16 +481,17 @@ final class ReviewTests: XCTestCase {
             sleep(1) // the sheet is seen on the video
             // Measured from just before the tap; XCTest's own wait for the app to settle after a tap is inside the
             // number, so a slow "ok" is still worth a look on the video.
-            // After B-027 a Daily ends on the Daily tab ("Play today"), not on the Street: either one means the
-            // result was left. Whether the SCREEN followed is judged on the video (R02: tree and screen differed).
-            let streetButton = app.buttons.matching(NSPredicate(format: "label MATCHES %@ OR label BEGINSWITH %@",
-                                                                streetLevelRegex, "Play today")).firstMatch
-            let tapped = Date()
+            // R02 N-R02-4: "Back to street" now opens the Street tab (its "Level N" button), not the Daily tab.
+            // The clock starts when XCUITest's tap has been delivered (its own synthesis and idle wait, about
+            // 0.5-0.9 s on the review Mac, made every try look "slow" in R02).
+            let streetButton = app.buttons.matching(NSPredicate(format: "label MATCHES %@", streetLevelRegex)).firstMatch
             tap(backButton)
+            let tapped = Date()
             var shownAfter: TimeInterval?
-            let left: TimeInterval = max(0.05, 1.0 - Date().timeIntervalSince(tapped))
-            if streetButton.waitForExistence(timeout: left) {
+            if streetButton.waitForExistence(timeout: 3) {
                 shownAfter = Date().timeIntervalSince(tapped)
+            } else if find(["Play today"]) != nil {
+                log("B-003 try \(tryNumber): N-R02-4 FAIL, the Daily tab opened instead of the Street")
             }
             let question: Bool = shownAfter == nil && isQuestionShown()
             if let seconds = shownAfter {
@@ -691,6 +692,21 @@ final class ReviewTests: XCTestCase {
             sleep(3) // the Street is seen on the video
         }
         verdict("R02-A2 win-kill summary", (passed == 3 ? "PASS" : "FAIL") + " (\(passed) of 3 passed)")
+    }
+
+    // MARK: - R03: replay from the level card (N-R02-5)
+
+    /// The Street's card of a finished level ("Play again") must start that level.
+    func testR03ReplayCard() {
+        launch(["-uitest", "-preview", "-screen", "levelcard", "-level", "2", "-autoplay", "-adlog"])
+        guard tapLabel(["Play again"], timeout: 20) else {
+            verdict("R03 replay card", "FAIL (no 'Play again' on the level card within 20 s)")
+            return
+        }
+        let shown: String? = waitForLevelShown(2, timeout: 20)
+        verdict("R03 replay card", shown == "board" ? "PASS (Level 2 board after 'Play again')"
+                                                     : "FAIL (no Level 2 board within 20 s after 'Play again')")
+        sleep(3) // the board is seen on the video
     }
 
     // MARK: - R02 RETEST A3: Classic, kill at the offer
@@ -1039,14 +1055,32 @@ final class ReviewTests: XCTestCase {
             return false
         }
         guard ads, Date() >= holdAdsUntil else { return false }
-        let adClose = app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [
-            close, labelPredicate(["Skip Ad", "Skip Video"], ids: [])])).firstMatch
-        if adClose.exists {
-            log("closing an ad")
-            return tap(adClose)
+        let closers = app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [
+            close, labelPredicate(["Skip Ad", "Skip Video", "Reward granted"], ids: [])]))
+        guard closers.firstMatch.exists else {
+            adCloseTries = 0
+            return false
         }
-        return false
+        adCloseTries += 1
+        // B-018: the rewarded end card keeps a hidden "Close Advertisement" from the video part in the tree; the
+        // visible one is the "Reward granted ×" chip at the top right. Prefer a hittable button, the chip, and after
+        // three misses tap the chip's × where it is drawn.
+        let rewardEnd = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'Reward granted'")).firstMatch.exists
+        if adCloseTries > 3, rewardEnd {
+            log("closing an ad: try \(adCloseTries), tapping the top-right x by position")
+            app.coordinate(withNormalizedOffset: CGVector(dx: adCloseTries % 2 == 0 ? 0.94 : 0.93, dy: 0.035)).tap()
+            return true
+        }
+        let all = closers.allElementsBoundByIndex
+        let chip = all.first(where: { $0.label.localizedCaseInsensitiveContains("Reward granted") && $0.isHittable })
+        let pick = chip ?? all.first(where: { $0.isHittable }) ?? closers.firstMatch
+        log("closing an ad")
+        return tap(pick)
     }
+
+    /// Close taps on the same ad in a row (reset when no ad close button is on screen).
+    private var adCloseTries = 0
 
     /// Waits for an ad to end and closes it (rewarded ads: after `holdAdsUntil`). Returns true if one was closed.
     @discardableResult

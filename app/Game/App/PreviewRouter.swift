@@ -380,7 +380,13 @@ enum PreviewRouter {
 /// The sheet of a preview picture over the tabs (level card, daily gift, resident card, ad placeholder).
 struct PreviewSheetLayer: View {
     let sheet: PreviewRouter.Sheet
-    @State private var isShown = true
+    /// "Play" / "Play again" on the level card: the shell starts that level.
+    var onPlayLevel: (Int) -> Void = { _ in }
+    /// Any other way the sheet is closed.
+    var onDone: () -> Void = {}
+    @State private var isShown = true {
+        didSet { if !isShown { onDone() } }
+    }
 
     var body: some View {
         if isShown {
@@ -392,7 +398,7 @@ struct PreviewSheetLayer: View {
     private var content: some View {
         switch sheet {
         case .levelCard(let model):
-            LevelCardSheet(model: model, onPlay: { isShown = false }, onClose: { isShown = false })
+            LevelCardSheet(model: model, onPlay: { onPlayLevel(model.level) }, onClose: { isShown = false })
         case .gift(let amount):
             DailyGiftSheet(amount: amount, onWatchAd: {}, onTake: { isShown = false }, onClose: { isShown = false })
         case .resident(let resident):

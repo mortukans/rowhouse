@@ -137,6 +137,10 @@ struct WinScreen: View {
                 .padding(.bottom, 10 + PlayTopGap.extra)
                 .offset(y: cardShown ? 0 : 60)
                 .opacity(cardShown ? 1 : 0)
+                // R02 N-R02-2: while the house builds the card is invisible. Its buttons are not there for
+                // VoiceOver or UI tests either, so a "Next" can only be found (and tapped) once it shows.
+                .allowsHitTesting(cardShown)
+                .accessibilityHidden(!cardShown)
                 .zIndex(3)
         }
     }

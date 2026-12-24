@@ -53,6 +53,10 @@ struct RowhouseSettingsSheet: View {
 
     private let columns: [GridItem] = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
+    /// Phones without a notch (375 x 667). The panel is centred, so every point taken off the card lifts its
+    /// bottom edge by half a point: shorter rows and grid gaps keep it clear of the tab icons (R02 N-R02-1).
+    private var isSmallPhone: Bool { PlayTopGap.extra > 0 }
+
     var body: some View {
         Sheet(title: RHText.string("set.title"), signColor: .blue, onClose: onClose) {
             VStack(spacing: 0) {
@@ -67,7 +71,7 @@ struct RowhouseSettingsSheet: View {
                 settingRow { RHToggle(RHText.string("set.reminder"), isOn: $reminder) } // R01 B-057
                 RHDivider()
 
-                LazyVGrid(columns: columns, spacing: 12) {
+                LazyVGrid(columns: columns, spacing: isSmallPhone ? 8 : 12) {
                     button(RHText.string("set.how"), action: onHowToPlay)
                     if let onHelp = onHelp {
                         button(RHText.string("set.help"), action: onHelp)
@@ -118,6 +122,6 @@ struct RowhouseSettingsSheet: View {
 
     private func settingRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
-            .frame(minHeight: 50)
+            .frame(minHeight: isSmallPhone ? 41 : 50)
     }
 }

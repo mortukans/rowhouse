@@ -188,9 +188,14 @@ final class AudioManager {
         let index = (nextPlayer[file] ?? 0) % pool.count
         nextPlayer[file] = index + 1
         let player = pool[index]
-        player.volume = max(0, min(1, event.volume * volume))
-        player.currentTime = 0
-        player.play()
+        let level = max(0, min(1, event.volume * volume))
+        // R02 B-037: AVAudioPlayer.play() talks to the audio session; on the main thread iOS flags each call
+        // as "AVAudioSession Hang Risk". Every player call runs on the session queue, in order.
+        AudioManager.sessionQueue.async {
+            player.volume = level
+            player.currentTime = 0
+            player.play()
+        }
 
         if AudioManager.duckingEvents.contains(event.name) {
             duckMusic(for: event.seconds > 0 ? event.seconds : player.duration)
@@ -325,11 +330,12 @@ final class AudioManager {
         var pool: [AVAudioPlayer] = []
         for _ in 0..<playersPerFile {
             if let player = try? AVAudioPlayer(contentsOf: url) {
-                player.prepareToPlay()
                 pool.append(player)
             }
         }
         pools[file] = pool
+        let ready = pool
+        AudioManager.sessionQueue.async { ready.forEach { $0.prepareToPlay() } }
     }
 
     private func playingCount(of event: Event) -> Int {
@@ -353,7 +359,8 @@ final class AudioManager {
     }
 
     private func stopAllEffects() {
-        pools.values.forEach { pool in pool.forEach { $0.stop() } }
+        let all = pools.values.flatMap { $0 }
+        AudioManager.sessionQueue.async { all.forEach { $0.stop() } }
     }
 
     // MARK: Music
@@ -381,19 +388,31 @@ final class AudioManager {
     }
 
     private func activateSession() {
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.ambient, mode: .default, options: [])
-        // Apple warns that this call can freeze the main thread (R01 B-037).
-        AudioManager.sessionQueue.async {
-            try? AVAudioSession.sharedInstance().setActive(true, options: [])
+        // Apple warns that these calls can freeze the main thread (R01/R02 B-037): category and activation
+        // both run on the session queue, and the "other app plays" hint is read there too.
+        AudioManager.sessionQueue.async { [weak self] in
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.ambient, mode: .default, options: [])
+            try? session.setActive(true, options: [])
+            let hint = session.secondaryAudioShouldBeSilencedHint
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if self.otherAppAudio == nil, hint != self.sessionHint {
+                    self.sessionHint = hint
+                    self.updateMusic()
+                }
+            }
         }
     }
+
+    /// Last "other app plays" hint read on the session queue (B-037: not read on the main thread).
+    private var sessionHint = false
 
     private static let sessionQueue = DispatchQueue(label: "audio.session", qos: .userInitiated)
 
     private func updateMusic() {
         guard musicBuffer != nil else { return }
-        let playerHasOwnMusic = otherAppAudio ?? AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
+        let playerHasOwnMusic = otherAppAudio ?? sessionHint
         if isMusicOn, !isSuspended, !playerHasOwnMusic {
             startMusic()
         } else {

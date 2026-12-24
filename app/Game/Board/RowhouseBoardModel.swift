@@ -314,6 +314,7 @@ final class RowhouseBoardModel: ObservableObject {
 
     /// Sound and the haptic of GAME-DESIGN.md section 10 for the sounds that have no haptic of their own in the scene.
     private func play(_ name: String) {
+        if name == "pick_up" { pieceLifted() }
         services?.audio.play(SoundName(name))
         switch name {
         case "doorbell": services?.haptics.tap()
@@ -587,6 +588,14 @@ final class RowhouseBoardModel: ObservableObject {
             if Task.isCancelled { return }
             self?.sign = nil
         }
+    }
+
+    /// R02 B-024: play goes on under the sign. A piece picked up while "Night falls" is up sends the sign away
+    /// at once, so it never covers the board during a drag and drop.
+    private func pieceLifted() {
+        guard let shown = sign, !shown.isParty else { return }
+        signTask?.cancel()
+        sign = nil
     }
 
     func showToast(_ text: String) {

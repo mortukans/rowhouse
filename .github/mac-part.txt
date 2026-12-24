@@ -1,1 +1,1 @@
-videos+perf test07AllMenus test08Stress test09AdsLog1to20
+tests+screens+videos test01FirstStart test04HardLevel test05FailAndRevive test10ResultButtons testR03ReplayCard
