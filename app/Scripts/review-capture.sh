@@ -384,7 +384,7 @@ else
   # R02: the B-003 tries, B-005 consent order and B-027 Daily tab lines, for RETEST.md.
   grep -E "\[UITEST\] B-003 try|B-003 summary|B-005:|B-027:|N-R02-4" "$UITESTS_LOG" > "$LOGS/r02-checks.txt" || true
   # R02 RETEST A2-A4: one "[UITEST] R02-A<n> ...: PASS/FAIL (...)" line per check, plus the robot's endProbe lines.
-  grep -E "\[UITEST\] (R02-A[0-9]|R03 )" "$UITESTS_LOG" > "$LOGS/r02-retest-a.txt" || true
+  grep -E "\[UITEST\] (R02-A[0-9]|R03 |B-018:)" "$UITESTS_LOG" > "$LOGS/r02-retest-a.txt" || true
   grep -F "endProbe" "$LOGS/console-raw.txt" > "$LOGS/r02-endprobe.txt" 2>/dev/null || true
   # The loop above runs in a subshell: check its results here.
   [ -s "$LOGS/uitest-failures.txt" ] && fail "UI tests failed: $(tr '\n' ' ' < "$LOGS/uitest-failures.txt")"

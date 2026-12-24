@@ -185,8 +185,12 @@ final class ReviewTests: XCTestCase {
             log("no 'No room left' within 180 s")
         }
 
-        // Keep playing badly until the second fail.
-        if waitForNoRoom(timeout: 240) {
+        // Keep playing badly until the second fail. Make room is offered once per level, so the second fail of
+        // the same level goes straight to "Lights out" (R03: that is the expected end, B-018 passed).
+        let lightsOut = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Lights out")).firstMatch
+        if lightsOut.waitForExistence(timeout: 60) {
+            log("B-018: board came back after the rewarded ad and play went on to Lights out: PASS")
+        } else if waitForNoRoom(timeout: 180) {
             sleep(3)
             if let endGame = find(["End game", "Give up"]) { tap(endGame) } else { log("no End game button") }
         } else {
