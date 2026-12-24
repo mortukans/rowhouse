@@ -1072,11 +1072,31 @@ final class ReviewTests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: adCloseTries % 2 == 0 ? 0.94 : 0.93, dy: 0.035)).tap()
             return true
         }
-        let all = closers.allElementsBoundByIndex
-        let chip = all.first(where: { $0.label.localizedCaseInsensitiveContains("Reward granted") && $0.isHittable })
-        let pick = chip ?? all.first(where: { $0.isHittable }) ?? closers.firstMatch
+        // One snapshot of the tree (reading ad buttons one by one failed when the ad redrew in between).
+        var found: [(label: String, frame: CGRect)] = []
+        if let snapshot = try? app.snapshot() {
+            let screen = snapshot.frame
+            func walk(_ node: XCUIElementSnapshot) {
+                if node.elementType == .button, !node.frame.isEmpty, screen.intersects(node.frame) {
+                    let label = node.label
+                    if label.lowercased().hasPrefix("close") || node.identifier == "close"
+                        || label.localizedCaseInsensitiveContains("Reward granted")
+                        || label == "Skip Ad" || label == "Skip Video" {
+                        found.append((label, node.frame))
+                    }
+                }
+                node.children.forEach(walk)
+            }
+            walk(snapshot)
+        }
+        let pick = found.first(where: { $0.label.localizedCaseInsensitiveContains("Reward granted") })
+            ?? found.last
         log("closing an ad")
-        return tap(pick)
+        guard let target = pick else { return tap(closers.firstMatch) }
+        log("tap '\(target.label)'")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: target.frame.midX, dy: target.frame.midY)).tap()
+        return true
     }
 
     /// Close taps on the same ad in a row (reset when no ad close button is on screen).

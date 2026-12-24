@@ -700,7 +700,7 @@ struct Panel<Content: View>: View {
         }
         .padding(.top, title == nil ? 22 : 36)
         .padding(.horizontal, 18)
-        .padding(.bottom, 22)
+        .padding(.bottom, PlayTopGap.extra > 0 ? 16 : 22)
         .frame(maxWidth: .infinity)
         .rhCard(radius: 22)
         .overlay(alignment: .top) {
@@ -895,7 +895,9 @@ struct RHToggle: View {
                 }
             }
             .padding(.horizontal, 4)
-            .frame(minHeight: 50)
+            // Phones without a notch (375 x 667): 42 pt rows keep the Settings card above the tab bar
+            // (R02 N-R02-1). Still a 44 pt-wide tap target with the label.
+            .frame(minHeight: PlayTopGap.extra > 0 ? 42 : 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

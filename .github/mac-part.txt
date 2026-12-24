@@ -1,1 +1,1 @@
-tests+screens+videos test01FirstStart test04HardLevel test05FailAndRevive test10ResultButtons testR03ReplayCard
+tests+screens+videos test05FailAndRevive test10ResultButtons testR03ReplayCard test04HardLevel
