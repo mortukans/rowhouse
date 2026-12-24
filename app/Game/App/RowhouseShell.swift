@@ -534,6 +534,19 @@ struct RowhouseShell: View {
     private func takeGift() {
         // R03 B-009: while the gift ad is starting, "Take" pays nothing (the ad pays once it is watched).
         guard !isBusy else { return }
+        // R03 B-045: right after a cold launch the pass flag is the saved one until StoreKit answers. Wait for that
+        // answer (the store gives up after 8 s and keeps the saved flag) so an ended pass does not pay the pass gift.
+        guard store.hasCheckedEntitlements else {
+            isBusy = true
+            Task { @MainActor in
+                while !store.hasCheckedEntitlements {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                isBusy = false
+                takeGift()
+            }
+            return
+        }
         if payGift() > 0 {
             services.audio.play(.coin)
             show(RHText.string("gift.tomorrow"))

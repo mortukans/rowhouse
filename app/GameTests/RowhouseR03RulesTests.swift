@@ -104,7 +104,7 @@ final class RowhouseR03RulesTests: XCTestCase {
         XCTAssertEqual(economy.coins, before + RowhouseRules.coinsPerParty * parties)
 
         // undoParties(): same order, same calls.
-        XCTAssertTrue(economy.spendCoins(RowhouseRules.coinsPerParty * parties, item: "undo_party"))
+        XCTAssertEqual(economy.takeBackCoins(RowhouseRules.coinsPerParty * parties, item: "undo_party"), RowhouseRules.coinsPerParty * parties)
         var undone: RowhouseProgress = progress(save)
         undone.parties = max(0, undone.parties - parties)
         save.setValue(undone, key: RowhouseProgress.key)
@@ -114,6 +114,20 @@ final class RowhouseR03RulesTests: XCTestCase {
         // The same party again: counted once.
         economy.addCoins(RowhouseRules.coinsPerParty * parties, source: "street_party")
         XCTAssertEqual(economy.coins, before + RowhouseRules.coinsPerParty * parties)
+    }
+
+    /// B-042 gap: the party coins were partly spent before Undo. Undo takes back what is left, down to zero.
+    func testUndoTakesBackWhatIsLeftWhenPartyCoinsWereSpent() throws {
+        let save = SaveStore(folder: makeFolder())
+        let economy: Economy = makeEconomy(save)
+        _ = economy.spendCoins(economy.coins, item: "empty_wallet")
+        XCTAssertEqual(economy.coins, 0)
+        let party: Int = RowhouseRules.coinsPerParty
+        economy.addCoins(party, source: "street_party")
+        XCTAssertTrue(economy.spendCoins(party - 1, item: "helper"))
+        XCTAssertEqual(economy.takeBackCoins(party, item: "undo_party"), 1)
+        XCTAssertEqual(economy.coins, 0, "never below zero")
+        XCTAssertEqual(economy.takeBackCoins(party, item: "undo_party"), 0)
     }
 
     // MARK: B-043 helper before the first drop survives a resume

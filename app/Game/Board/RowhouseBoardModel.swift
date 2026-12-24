@@ -461,7 +461,7 @@ final class RowhouseBoardModel: ObservableObject {
         guard lastParties > 0 else { return }
         let count: Int = lastParties
         lastParties = 0
-        _ = services?.economy.spendCoins(RowhouseRules.coinsPerParty * count, item: "undo_party")
+        services?.economy.takeBackCoins(RowhouseRules.coinsPerParty * count, item: "undo_party")
         var copy = progress
         copy.parties = max(0, copy.parties - count)
         progress = copy

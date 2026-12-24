@@ -58,6 +58,17 @@ final class Economy: ObservableObject {
         return true
     }
 
+    /// Takes back coins that were paid out by mistake (Undo of a Street Party). Never goes below zero; returns what
+    /// was taken. Unlike spendCoins it does not refuse when the player has already spent part of them (B-042).
+    @discardableResult
+    func takeBackCoins(_ amount: Int, item: String) -> Int {
+        let taken = min(max(0, amount), save.data.coins)
+        guard taken > 0 else { return 0 }
+        save.update { $0.coins -= taken }
+        analytics.log(.coinsSpent(amount: taken, item: item))
+        return taken
+    }
+
     /// Coins for a win. The first win pays in full; a replay pays only for stars that are new.
     func coinsForWin(level: Int, stars: Int) -> Int {
         let oldStars = save.data.stars[level]
