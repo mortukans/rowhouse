@@ -29,12 +29,14 @@ final class AdMobAdsManager: AdsManaging {
 
     private var bannerView: BannerView?
     private var bannerWidth: CGFloat = 0
+    private var bannerFailed = false
     private let bannerRelay = BannerRelay()
 
     init(config: AppConfig, analytics: AnalyticsLogging) {
         self.config = config
         self.analytics = analytics
-        bannerRelay.onFail = { message in
+        bannerRelay.onFail = { [weak self] message in
+            Task { @MainActor [weak self] in self?.bannerFailed = true }
             analytics.log(.adLoadFailed(kind: "banner", message: message))
         }
     }
@@ -289,6 +291,11 @@ final class AdMobAdsManager: AdsManaging {
     /// Set the refresh time (60 seconds is a good start) in the AdMob website, not here.
     private func banner(width: CGFloat, unitID: String) -> BannerView {
         if let existing = bannerView, abs(bannerWidth - width) < 1 {
+            // Offline at the first try: nothing else asks again.
+            if bannerFailed {
+                bannerFailed = false
+                existing.load(Request())
+            }
             return existing
         }
         let view = BannerView(adSize: bannerSize(width: width))
@@ -296,6 +303,7 @@ final class AdMobAdsManager: AdsManaging {
         view.rootViewController = TopViewController.find()
         view.delegate = bannerRelay
         view.load(Request())
+        bannerFailed = false
         bannerView = view
         bannerWidth = width
         return view
