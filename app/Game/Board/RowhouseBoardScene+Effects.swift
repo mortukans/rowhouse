@@ -382,7 +382,11 @@ extension RowhouseBoardScene {
     private func darken(after delay: TimeInterval) {
         for index in 0..<64 {
             let wait: TimeInterval = delay + Double(index >> 3) * BoardTokens.lightsOutRow + Double(index & 7) * 0.012
-            run(.wait(forDuration: wait)) { [weak self] in self?.houses[index]?.goDark() }
+            run(.wait(forDuration: wait)) { [weak self] in
+                // Paused half way (app left during the lights-out) and then revived: the rest must not go dark any more.
+                guard let self = self, self.state.over == 1 else { return }
+                self.houses[index]?.goDark()
+            }
         }
     }
 }
