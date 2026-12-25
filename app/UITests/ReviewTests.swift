@@ -713,6 +713,40 @@ final class ReviewTests: XCTestCase {
         sleep(3) // the board is seen on the video
     }
 
+    // MARK: - Reminder switch (B-057)
+
+    /// Settings > reminder on, iOS's question allowed, the switch off again. The app logs `[NOTIFY] pending=<n>` after
+    /// every change: more than 0 when on, 0 when off (logs/console-raw.txt).
+    func testReminderSwitch() {
+        launch(["-uitest", "-startLevel", "5"])
+        guard waitForStreet(timeout: 60), tapLabel(["Settings"], ids: ["settings"], timeout: 10) else {
+            verdict("R04 reminder", "FAIL (Settings did not open)")
+            return
+        }
+        sleep(1)
+        let toggle = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'remind'")).firstMatch
+        guard toggle.waitForExistence(timeout: 5) else {
+            verdict("R04 reminder", "FAIL (no reminder switch)")
+            return
+        }
+        log("reminder on, value before: \(String(describing: toggle.value))")
+        toggle.tap()
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() } else { log("no iOS question") }
+        sleep(4)
+        log("value after on: \(String(describing: toggle.value))")
+        // Background and back: planned again, the switch stays on.
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        sleep(3)
+        log("value after background: \(String(describing: toggle.value))")
+        toggle.tap()
+        sleep(3)
+        log("value after off: \(String(describing: toggle.value))")
+        verdict("R04 reminder", "DONE (read the [NOTIFY] lines)")
+    }
+
     // MARK: - R02 RETEST A3: Classic, kill at the offer
 
     /// RETEST A3. Classic with bad play until "No room left", the app is killed at the offer and started again (no

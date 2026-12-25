@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import UserNotifications
 
 /// One local reminder a day for the daily puzzle. No push server, no other notifications.
@@ -10,6 +11,9 @@ final class Notifications {
     private let config: RemoteConfig
     private let analytics: AnalyticsLogging
     private let idPrefix = "daily_reminder_"
+    /// Every call to iOS's notification service goes through here. Some of them wait for an answer, and when the service
+    /// is busy (seen in Boo Sort on freshly started phones, same kit code) the game stood on its logo for over a minute.
+    private let queue = DispatchQueue(label: "rowhouse.notifications", qos: .utility)
 
     /// Rowhouse's words from strings.en.json: title "daily.title", body "home.dailyNew".
     /// The game may still set its own texts before the next `reschedule()`.
@@ -51,8 +55,13 @@ final class Notifications {
     /// Also use this for the switch in Settings. Returns false if iOS does not allow it.
     @discardableResult
     func turnOn() async -> Bool {
-        let center = UNUserNotificationCenter.current()
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        let granted: Bool = await withCheckedContinuation { continuation in
+            queue.async {
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { isGranted, _ in
+                    continuation.resume(returning: isGranted)
+                }
+            }
+        }
         save.update { data in
             data.reminderAsked = true
             data.settings.reminderOn = granted
@@ -60,6 +69,19 @@ final class Notifications {
         analytics.log(.reminderAsked(granted: granted))
         reschedule()
         return granted
+    }
+
+    /// The player may have switched the notifications off in iOS. Then the switch in Settings goes off too.
+    func checkPermission() async {
+        guard save.data.settings.reminderOn else { return }
+        let isDenied: Bool = await withCheckedContinuation { continuation in
+            queue.async {
+                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                    continuation.resume(returning: settings.authorizationStatus == .denied)
+                }
+            }
+        }
+        if isDenied, save.data.settings.reminderOn { turnOff() }
     }
 
     func turnOff() {
@@ -70,12 +92,32 @@ final class Notifications {
     /// Plans the next few days again. Call at launch, after a daily win and when going to the background.
     /// Today is skipped when the puzzle is already solved.
     func reschedule(now: Date = Date()) {
-        let center = UNUserNotificationCenter.current()
-        let rules = config.values.reminders
         let oldIDs = (0...14).map { "\(idPrefix)\($0)" }
-        center.removePendingNotificationRequests(withIdentifiers: oldIDs)
-        guard save.data.settings.reminderOn else { return }
+        let requests = save.data.settings.reminderOn ? plannedReminders(now: now) : []
+        // Also called when the app goes to the background: iOS gives it the time to finish.
+        var task = UIBackgroundTaskIdentifier.invalid
+        let finish: @MainActor () -> Void = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "reminders") { MainActor.assumeIsolated { finish() } }
+        queue.async {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: oldIDs)
+            for request in requests { center.add(request) }
+            #if DEBUG
+            center.getPendingNotificationRequests { pending in
+                NSLog("[NOTIFY] pending=%d planned=%d", pending.count, requests.count)
+            }
+            #endif
+            Task { @MainActor in finish() }
+        }
+    }
 
+    private func plannedReminders(now: Date) -> [UNNotificationRequest] {
+        let rules = config.values.reminders
+        var requests: [UNNotificationRequest] = []
         let calendar = DayClock.calendar
         let isDoneToday = save.data.dailyDoneKeys.contains(DayClock.key(for: now))
         for offset in 0...rules.daysAhead {
@@ -91,8 +133,9 @@ final class Notifications {
             content.body = body
             content.sound = .default
             let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-            center.add(UNNotificationRequest(
+            requests.append(UNNotificationRequest(
                 identifier: "\(idPrefix)\(offset)", content: content, trigger: trigger))
         }
+        return requests
     }
 }

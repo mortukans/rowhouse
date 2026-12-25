@@ -127,6 +127,7 @@ final class GameServices: ObservableObject {
                 await director.appDidBecomeActive()
                 director.ads.refreshExpired()
                 await store.refreshEntitlements()
+                await notifications.checkPermission()
             }
         case .background:
             director.appDidEnterBackground()
