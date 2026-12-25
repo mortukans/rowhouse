@@ -17,8 +17,7 @@ private let endless: String = "endless"
 /// What is real here: RowhouseProgress (its Codable open games), SaveStore (debounced write, flush, reading the file
 /// back as a new launch does), Economy (booking) and the engine (real lost and won boards, the real revive).
 /// What is NOT here: RowhouseBoardModel and RowhousePlayScreen need SpriteKit/SwiftUI and the app, so their steps are
-/// replayed in the same order with the same calls. `restorable` is a COPY of the guard in
-/// RowhouseBoardModel.savedState(); if that guard changes, change it here too. Timing (reportsEndAtOnce, pause during
+/// replayed in the same order with the same calls. `restorable` is the real rule (RowhouseProgress). Timing (reportsEndAtOnce, pause during
 /// the win animation, a kill 0.5 s after the drop) can only be checked on a device (RETEST.md).
 @MainActor
 final class RowhouseSavingRulesTests: XCTestCase {
@@ -54,12 +53,10 @@ final class RowhouseSavingRulesTests: XCTestCase {
         return save.value(RowhouseProgress.self, key: RowhouseProgress.key) ?? RowhouseProgress()
     }
 
-    /// COPY of the guard in RowhouseBoardModel.savedState(): the open game of this mode comes back if it is the same
+    /// RowhouseBoardModel.savedState(): the open game of this mode comes back if it is the same
     /// level and day, and it is either still running or lost without a revive yet (the offer is still due).
     private func restorable(_ progress: RowhouseProgress, mode: String, level: Int, day: Int) -> RowhouseState? {
-        guard let open = progress.openGames[mode], open.level == level, open.day == day,
-              open.state.over == 0 || (open.state.over == 1 && open.state.revived == 0) else { return nil }
-        return open.state
+        return progress.restorable(mode: mode, level: level, day: day)
     }
 
     /// Any legal move, picked by a seeded counter, until the game ends.
@@ -228,6 +225,21 @@ final class RowhouseSavingRulesTests: XCTestCase {
         won.over = 2
         saved.openGames[journey]?.state = won
         XCTAssertNil(restorable(saved, mode: journey, level: lost.level, day: 0))
+    }
+
+    /// Classic books its score only after the lights-out. Lost for good after a revive, killed in that moment: the board
+    /// comes back (without a second offer, the session knows about the revive) so the run is still booked.
+    func testARevivedClassicLostAgainComesBackToBeBooked() throws {
+        let lost = try lostClassic()
+        var again: RowhouseState = lost.state
+        again.revived = 1
+        XCTAssertTrue(RowhouseProgress.keepsLostBoard(mode: endless, revived: 1))
+        XCTAssertFalse(RowhouseProgress.keepsLostBoard(mode: journey, revived: 1))
+        let folder: URL = makeFolder()
+        let first = SaveStore(folder: folder)
+        keepLostBoard(first, mode: endless, level: 0, day: 0, seed: lost.seed, state: again)
+        XCTAssertTrue(first.flush())
+        XCTAssertEqual(restorable(progress(SaveStore(folder: folder)), mode: endless, level: 0, day: 0), again)
     }
 
     /// A lost Daily comes back on its own day only; the next day has a new board (B-063 keeps that rule).

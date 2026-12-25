@@ -210,10 +210,7 @@ final class RowhouseBoardModel: ObservableObject {
 
     /// The game left in the middle, if it is the one being opened now.
     private func savedState() -> RowhouseState? {
-        guard let open = progress.openGames[session.mode.rawValue], open.level == session.level,
-              open.day == day,
-              open.state.over == 0 || (open.state.over == 1 && open.state.revived == 0) else { return nil }
-        return open.state
+        return progress.restorable(mode: session.mode.rawValue, level: session.level, day: day)
     }
 
     /// Called when the app leaves the front, when the board pauses and when the screen closes.
@@ -403,7 +400,7 @@ final class RowhouseBoardModel: ObservableObject {
         fillStats(state)
         var copy = progress
         let mode: String = session.mode.rawValue
-        if state.over == 1 && state.revived == 0 {
+        if state.over == 1 && RowhouseProgress.keepsLostBoard(mode: mode, revived: state.revived) {
             copy.openGames[mode] = RowhouseProgress.OpenGame(
                 mode: mode, level: session.level, day: day, seed: session.seed, state: state)
         } else {

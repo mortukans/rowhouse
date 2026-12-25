@@ -51,6 +51,22 @@ struct RowhouseProgress: Codable, Equatable {
         openGames[mode] = nil
     }
 
+    /// A lost board is kept until its result is booked: while the one revive offer is still due, and in Classic also
+    /// after a revive (its score, best score and coins are only booked after the lights-out; a kill in between lost them).
+    static func keepsLostBoard(mode: String, revived: Int) -> Bool {
+        return revived == 0 || mode == "endless"
+    }
+
+    /// The game left in this mode, if it is this level and day and may come back.
+    func restorable(mode: String, level: Int, day: Int) -> RowhouseState? {
+        guard let open = openGames[mode], open.level == level, open.day == day else { return nil }
+        switch open.state.over {
+        case 0: return open.state
+        case 1: return RowhouseProgress.keepsLostBoard(mode: mode, revived: open.state.revived) ? open.state : nil
+        default: return nil
+        }
+    }
+
     struct OpenGame: Codable, Equatable {
         /// GameMode.rawValue: journey, daily or endless.
         var mode: String

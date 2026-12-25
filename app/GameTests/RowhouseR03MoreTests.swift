@@ -119,11 +119,9 @@ final class RowhouseR03MoreTests: XCTestCase {
         return entry.id
     }
 
-    /// COPY of the guard in RowhouseBoardModel.savedState().
+    /// RowhouseBoardModel.savedState(): the real rule.
     private func restorable(_ progress: RowhouseProgress, mode: String, level: Int, day: Int) -> RowhouseState? {
-        guard let open = progress.openGames[mode], open.level == level, open.day == day,
-              open.state.over == 0 || (open.state.over == 1 && open.state.revived == 0) else { return nil }
-        return open.state
+        return progress.restorable(mode: mode, level: level, day: day)
     }
 
     /// COPY of RowhouseShell.playDaily(): an open Daily of another day is dropped and the toast shows. Returns true
