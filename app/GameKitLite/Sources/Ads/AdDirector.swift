@@ -89,6 +89,8 @@ final class AdDirector: ObservableObject {
         history.clampFutureTimes(now: context.now)
         let decision = AdPacer.interstitial(
             trigger: trigger, context: context, history: history, rules: config.values.ads)
+        // Every finished game counts toward gamesBetweenInterstitials; a revive does not end the game.
+        let endsGame: Bool = trigger == .levelWon || trigger == .levelFailed || trigger == .endlessGameOver
         #if DEBUG
         let reviewDecidedAt: String = ReviewTools.seconds()
         let reviewMode: String = reviewModeName(level: level, trigger: trigger)
@@ -100,6 +102,7 @@ final class AdDirector: ObservableObject {
                       reason: reviewWhy(reason, context: context) + " trigger=\(trigger.rawValue)", at: reviewDecidedAt)
             #endif
             analytics.log(.adSkipped(kind: FullScreenAdKind.interstitial.rawValue, reason: reason.rawValue))
+            if endsGame { history.recordGameWithoutInterstitial() }
             return false
         case .show:
             let shown = await ads.showInterstitial()
@@ -113,6 +116,7 @@ final class AdDirector: ObservableObject {
                 analytics.log(.adShown(kind: FullScreenAdKind.interstitial.rawValue, placement: trigger.rawValue))
             } else {
                 analytics.log(.adNotReady(kind: FullScreenAdKind.interstitial.rawValue))
+                if endsGame { history.recordGameWithoutInterstitial() }
             }
             return shown
         }
@@ -327,6 +331,10 @@ final class AdDirector: ObservableObject {
             let since: String = past.lastFullScreenAt.map { "\(Int(context.now - $0))" } ?? "?"
             let gap: Int = Int(AdPacer.requiredGap(progressLevel: context.progressLevel, rules: rules))
             return "tooSoon (cooldown: \(since) s since the last full-screen ad < \(gap) s)"
+        case .tooFewGames:
+            let games: Int = (past.gamesSinceLastInterstitial ?? 0) + 1
+            let need: Int = AdPacer.requiredGames(progressLevel: context.progressLevel, rules: rules)
+            return "tooFewGames (\(games) finished games since the last interstitial < \(need))"
         case .belowBannerLevel:
             return "belowBannerLevel (progress \(context.progressLevel) < bannerFromLevel \(rules.bannerFromLevel))"
         case .tooEarlyInLife:
