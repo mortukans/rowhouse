@@ -11,6 +11,8 @@ private final class SlotProbe {
     var errors: Int = 0
     /// The first `failFirst` loads throw, like an SDK with no ad yet.
     var failFirst: Int = 0
+    /// Called inside the slot's own onChange.
+    var onChange: (() -> Void)?
 }
 
 private struct NoAdYet: Error {}
@@ -87,8 +89,24 @@ final class RowhouseR03MoreTests: XCTestCase {
                 return probe.loads
             },
             onError: { _ in probe.errors += 1 },
-            onChange: { probe.changes += 1 }
+            onChange: {
+                probe.changes += 1
+                probe.onChange?()
+            }
         )
+    }
+
+    /// Asks for an ad and runs `work` in the very call in which the slot says "ready". A short-lived ad cannot get old
+    /// in between, however late a slow machine polls. False when no ad got ready.
+    private func whenReady(_ slot: AdSlot<Int>, _ probe: SlotProbe, ask: () -> Void,
+                           work: @escaping () -> Void = {}) async -> Bool {
+        probe.onChange = {
+            guard slot.isReady else { return }
+            probe.onChange = nil
+            work()
+        }
+        ask()
+        return await waitUntil(seconds: 20) { probe.onChange == nil }
     }
 
     /// COPY of the app-open slot lifetime in AdMobAdsManager.makeSlots (`4 * hour`).
@@ -188,39 +206,44 @@ final class RowhouseR03MoreTests: XCTestCase {
 
     // MARK: R01-02 ad lifetime
 
-    /// R01-02 (Debug lifetime, shortened to 0.3 s): an ad older than its lifetime is not ready and not handed out
+    /// R01-02 (Debug lifetime, shortened to 1 s): an ad older than its lifetime is not ready and not handed out
     /// (take() is nil: no ad, nothing waits), and refreshExpired() on return loads a new one, so the ad button
-    /// comes back. Readiness changes reach the director (onChange).
+    /// comes back. Readiness changes reach the director (onChange). Nothing here has to happen within the lifetime:
+    /// "ready" is read inside onChange (whenReady), and a late look only finds the ad older.
     func testR01_02_expiredAdIsNotHandedOutAndIsReloadedOnReturn() async throws {
+        let lifetime: TimeInterval = 1
         let probe = SlotProbe()
-        let slot: AdSlot<Int> = makeSlot(lifetime: 0.3, probe: probe)
-        slot.loadIfNeeded()
-        let loaded: Bool = await waitUntil(seconds: 2) { slot.isReady }
-        XCTAssertTrue(loaded, "first ad never loaded")
+        let slot: AdSlot<Int> = makeSlot(lifetime: lifetime, probe: probe)
+        let askedAt = Date()
+        let loaded: Bool = await whenReady(slot, probe, ask: { slot.loadIfNeeded() })
+        XCTAssertTrue(loaded, "first ad never loaded, or the director did not hear that it is ready")
         XCTAssertEqual(probe.loads, 1)
         let changesAfterLoad: Int = probe.changes
         XCTAssertGreaterThan(changesAfterLoad, 0, "the director must hear that an ad is ready")
 
-        try await Task.sleep(nanoseconds: 450_000_000)
-        XCTAssertFalse(slot.isReady, "an ad past its lifetime is not ready")
+        let expired: Bool = await waitUntil(seconds: 20) { !slot.isReady }
+        XCTAssertTrue(expired, "an ad past its lifetime is not ready")
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(askedAt), lifetime, "not ready before its lifetime ended")
+        XCTAssertEqual(probe.loads, 1)
 
-        slot.refreshExpired()
-        let reloaded: Bool = await waitUntil(seconds: 2) { slot.isReady }
+        var taken: [Int?] = []
+        let reloaded: Bool = await whenReady(slot, probe, ask: { slot.refreshExpired() }, work: {
+            taken = [slot.take(), slot.take()]
+        })
         XCTAssertTrue(reloaded, "the expired ad was not replaced")
         XCTAssertEqual(probe.loads, 2)
         XCTAssertGreaterThan(probe.changes, changesAfterLoad)
-        XCTAssertEqual(slot.take(), 2, "the new ad is handed out")
-        XCTAssertNil(slot.take(), "handed out once")
+        XCTAssertEqual(taken, [2, nil], "the new ad is handed out, once")
 
         // Expired and asked for directly (app-open after more than its lifetime away): nothing, at once.
-        slot.loadIfNeeded()
-        let third: Bool = await waitUntil(seconds: 2) { slot.isReady }
+        let third: Bool = await whenReady(slot, probe, ask: { slot.loadIfNeeded() })
         XCTAssertTrue(third)
-        try await Task.sleep(nanoseconds: 450_000_000)
+        let thirdExpired: Bool = await waitUntil(seconds: 20) { !slot.isReady }
+        XCTAssertTrue(thirdExpired)
         XCTAssertNil(slot.take(), "an expired ad is never shown")
-        slot.loadIfNeeded()
-        let fourth: Bool = await waitUntil(seconds: 2) { slot.isReady }
+        let fourth: Bool = await whenReady(slot, probe, ask: { slot.loadIfNeeded() })
         XCTAssertTrue(fourth, "the next ask loads a fresh one")
+        XCTAssertEqual(probe.loads, 4)
     }
 
     /// R01-02: while the app stays open, a loaded ad is swapped for a new one before it expires (AdSlot
