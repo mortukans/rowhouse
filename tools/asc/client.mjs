@@ -37,6 +37,6 @@ async function ascOnce(method, path, body) {
   });
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${JSON.stringify(json?.errors ?? json).slice(0, 600)}`);
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${JSON.stringify(json?.errors ?? json).slice(0, Number(process.env.ASC_ERR_LEN || 600))}`);
   return json;
 }
