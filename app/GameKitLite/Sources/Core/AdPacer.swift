@@ -128,6 +128,12 @@ enum AdPacer {
         if let reason = spacingBlock(context: context, history: history, rules: rules) {
             return .skip(reason)
         }
+        // Interstitials only (app-open ads keep their own rules). The game ending now counts too: with 5, four
+        // games pass without an ad and the fifth may show one.
+        if let games = history.gamesSinceLastInterstitial,
+           games + 1 < requiredGames(progressLevel: context.progressLevel, rules: rules) {
+            return .skip(.tooFewGames)
+        }
         return .show
     }
 
@@ -220,11 +226,6 @@ enum AdPacer {
         if let lastAt = history.lastFullScreenAt,
            context.now - lastAt < requiredGap(progressLevel: context.progressLevel, rules: rules) {
             return .tooSoon
-        }
-        // The game ending now counts too: with 5, four games pass without an ad and the fifth may show one.
-        if let games = history.gamesSinceLastInterstitial,
-           games + 1 < requiredGames(progressLevel: context.progressLevel, rules: rules) {
-            return .tooFewGames
         }
         return nil
     }

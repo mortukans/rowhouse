@@ -93,6 +93,17 @@ final class RowhouseAdPacingTests: XCTestCase {
         }
     }
 
+    /// The count is for interstitials only: the app-open ad after a long time away is not held back by it.
+    func testAppOpenAdIsNotCountedByGames() throws {
+        let rules: AdRules = try bundledRules()
+        var past = AdHistory()
+        past.recordInterstitial(at: 0)
+        past.recordPlay()
+        let context = AdContext(progressLevel: 30, now: 100_000)
+        XCTAssertEqual(AdPacer.appOpen(awaySeconds: rules.appOpenAwaySeconds, dayNumber: 3, context: context,
+                                       history: past, rules: rules), .show)
+    }
+
     /// Kit default stays "every game" so other apps on the kit do not change.
     func testKitDefaultIsEveryGame() {
         XCTAssertEqual(AdRules().gamesBetweenInterstitials, 1)
