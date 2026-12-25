@@ -60,7 +60,8 @@ run_hang() {
     p=$(xcrun simctl launch "$u" lv.rowhouse.app | awk '{print $2}'); sleep 12
     sample "$p" 1 -file "$OUT/logs/hang-$k.txt" > /dev/null 2>&1 || bad=1
     xcrun simctl io "$u" screenshot "$OUT/screens/hang-$k.png" > /dev/null 2>&1 || bad=1
-    n=$(sed -n '/com.apple.main-thread/,/^    [0-9]* Thread/p' "$OUT/logs/hang-$k.txt" | grep -c -iE 'UNUserNotification|removePending')
+    # Only the main thread's own lines: the next thread's header can name the notification service too.
+    n=$(awk '/^    [0-9]+ Thread/ {m = /com.apple.main-thread/} m' "$OUT/logs/hang-$k.txt" | grep -c -iE 'UNUserNotification|removePending')
     echo "$k main thread in the notification service: $n" | tee -a "$OUT/logs/hang-facts.txt"
     [ "$n" = 0 ] || bad=1
   done
