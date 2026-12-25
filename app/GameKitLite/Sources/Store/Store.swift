@@ -221,6 +221,8 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(pass, forKey: Store.passKey)
         UserDefaults.standard.set(forever, forKey: Store.removeAdsKey)
         if !hasCheckedEntitlements { hasCheckedEntitlements = true }
+        // A trial that was used in the meantime must not be offered again.
+        if !products.isEmpty { await refreshTrial() }
     }
 }
 
