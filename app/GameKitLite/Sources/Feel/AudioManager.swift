@@ -397,10 +397,10 @@ final class AudioManager {
             let hint = session.secondaryAudioShouldBeSilencedHint
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
-                if self.otherAppAudio == nil, hint != self.sessionHint {
-                    self.sessionHint = hint
-                    self.updateMusic()
-                }
+                if self.otherAppAudio == nil { self.sessionHint = hint }
+                // The session is active only now. After a phone call the engine may have refused to start a moment
+                // ago, so ask again; nothing happens when the music already plays.
+                self.updateMusic()
             }
         }
     }
