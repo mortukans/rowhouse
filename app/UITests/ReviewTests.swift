@@ -724,8 +724,7 @@ final class ReviewTests: XCTestCase {
             return
         }
         sleep(1)
-        let toggle = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'remind'")).firstMatch
-        guard toggle.waitForExistence(timeout: 5) else {
+        guard let toggle = waitFor(["Daily reminder"], timeout: 5, deep: true) else {
             verdict("R04 reminder", "FAIL (no reminder switch)")
             return
         }
