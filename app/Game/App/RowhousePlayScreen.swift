@@ -775,6 +775,9 @@ struct RowhousePlayScreen<Board: View>: View {
         var info = EndInfo(didWin: false, stars: 0, coins: 0, score: score)
         info.housesPlaced = RowhousePlayStats.housesPlaced
         info.linesLit = RowhousePlayStats.linesLit
+        if session.mode == .daily {
+            economy.recordDailyLoss()
+        }
         if session.mode == .endless {
             let isBest = economy.recordEndlessRun(mode: session.mode.rawValue, score: score)
             let coins = RowhouseRules.classicCoins(score: score)

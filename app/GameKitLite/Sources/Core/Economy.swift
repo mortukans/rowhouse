@@ -89,6 +89,11 @@ final class Economy: ObservableObject {
         return earned
     }
 
+    /// A Daily board given up. Counts toward the games played before the consent questions (1.0.1).
+    func recordDailyLoss() {
+        save.update { $0.dailyGamesLost += 1 }
+    }
+
     /// Returns true for a new best score.
     @discardableResult
     func recordEndlessRun(mode: String, score: Int) -> Bool {

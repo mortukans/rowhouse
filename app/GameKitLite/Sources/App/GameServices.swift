@@ -157,7 +157,8 @@ final class GameServices: ObservableObject {
     private func enoughGamesForConsent(currentLevel: Int?) -> Bool {
         return config.values.isConsentDue(
             progressLevel: director.progressLevel(currentLevel: currentLevel),
-            dailyBlocksDone: save.data.dailyDoneKeys.count,
+            // Won and lost Dailies both count: a player who only loses Dailies is asked too (1.0.1).
+            dailyBlocksDone: save.data.dailyDoneKeys.count + save.data.dailyGamesLost,
             classicRunsDone: save.data.endlessRunsFinished
         )
     }

@@ -27,6 +27,8 @@ struct SaveData: Codable, Equatable {
 
     var dailyDoneKeys: [String] = []
     var dailyStreak: Int = 0
+    /// Daily boards given up (lost). With dailyDoneKeys they make the Daily games played (consent timing).
+    var dailyGamesLost: Int = 0
 
     var lastGiftKey: String = ""
     var giftIndex: Int = 0
@@ -56,7 +58,7 @@ struct SaveData: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case version, installedAt, updatedAt, coins, startCoinsGiven, boosters
         case highestLevelFinished, stars, endlessRunsFinished, bestScores
-        case dailyDoneKeys, dailyStreak, lastGiftKey, giftIndex, lastPassGiftKey, freeHintsKey, freeHintsUsed
+        case dailyDoneKeys, dailyStreak, dailyGamesLost, lastGiftKey, giftIndex, lastPassGiftKey, freeHintsKey, freeHintsUsed
         case ownedSkins, selectedSkin, skinTryOutUsed
         case settings, tutorialDone, reminderAsked, lastReviewAskAt, lastReviewVersion
         case grantedTransactions, adHistory, blobs
@@ -78,6 +80,7 @@ struct SaveData: Codable, Equatable {
         bestScores = try box.decodeIfPresent([String: Int].self, forKey: .bestScores) ?? [:]
         dailyDoneKeys = try box.decodeIfPresent([String].self, forKey: .dailyDoneKeys) ?? []
         dailyStreak = try box.decodeIfPresent(Int.self, forKey: .dailyStreak) ?? 0
+        dailyGamesLost = try box.decodeIfPresent(Int.self, forKey: .dailyGamesLost) ?? 0
         lastGiftKey = try box.decodeIfPresent(String.self, forKey: .lastGiftKey) ?? ""
         giftIndex = try box.decodeIfPresent(Int.self, forKey: .giftIndex) ?? 0
         lastPassGiftKey = try box.decodeIfPresent(String.self, forKey: .lastPassGiftKey) ?? ""
@@ -119,6 +122,7 @@ struct SaveData: Codable, Equatable {
         result.bestScores = newer.bestScores.merging(older.bestScores) { max($0, $1) }
         result.dailyDoneKeys = Array(Set(newer.dailyDoneKeys).union(older.dailyDoneKeys)).sorted()
         result.dailyStreak = max(newer.dailyStreak, older.dailyStreak)
+        result.dailyGamesLost = max(newer.dailyGamesLost, older.dailyGamesLost)
         result.lastGiftKey = max(newer.lastGiftKey, older.lastGiftKey)
         result.lastPassGiftKey = max(newer.lastPassGiftKey, older.lastPassGiftKey)
         result.ownedSkins = Array(Set(newer.ownedSkins).union(older.ownedSkins)).sorted()
